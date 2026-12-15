@@ -40,7 +40,7 @@ class Schedule(BaseModel):
         )
 
 
-class Location(BaseModel):
+class Station(BaseModel):
     """Station names stay stable when the NMC rotates station identifiers."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -55,16 +55,72 @@ class Location(BaseModel):
         return value
 
 
+class Location(Station):
+    """Preserve the original first station and add up to five more cities."""
+
+    others: list[Station] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def _unique(self) -> Self:
+        stations = [self, *self.others]
+        if len({(s.province, s.city) for s in stations}) != len(stations):
+            raise ValueError("天气地区不能重复。")
+        return self
+
+
+class ColumnOptions(BaseModel):
+    """Optional refinements applied before the final per-section cut."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    limit: int = Field(default=0, ge=0, le=6)
+    detail: bool = True
+    covers: bool = True
+    include: str = Field(default="", max_length=120)
+    exclude: str = Field(default="", max_length=120)
+    hours: Literal[6, 12, 24] = 24
+    selected: bool = False
+    priority: bool = False
+    families: list[Literal["手机", "电脑与外设", "DIY 硬件"]] = Field(
+        default_factory=lambda: ["手机", "电脑与外设", "DIY 硬件"],
+        min_length=1,
+        max_length=3,
+    )
+    discount: int = Field(default=0, ge=0, le=100)
+    price: int = Field(default=0, ge=0, le=9999)
+    sort: Literal["store", "discount", "price"] = "store"
+    upcoming: bool = True
+    days: Literal[1, 3, 7, 14] = 14
+    plays: int = Field(default=0, ge=0, le=100000)
+    pending: bool = False
+
+
 class Profile(BaseModel):
     """Settings shared by manual and scheduled editions."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     modules: list[str] = Field(
-        default_factory=lambda: ["weather", "news", "ai", "steam", "epic", "games"],
+        default_factory=lambda: [
+            "weather",
+            "news",
+            "ai",
+            "digital",
+            "steam",
+            "epic",
+            "games",
+        ],
         min_length=1,
         max_length=len(COLUMNS),
     )
+    options: dict[str, ColumnOptions] = Field(default_factory=dict)
     location: Location = Field(default_factory=Location)
+
+    @field_validator("options")
+    @classmethod
+    def _options(cls, value):
+        if not value.keys() <= COLUMNS.keys():
+            raise ValueError("未知栏目。")
+        return value
+
     games: list[str] = Field(
         default_factory=lambda: list(GAMES)[:3], min_length=1, max_length=len(GAMES)
     )
@@ -94,6 +150,8 @@ class Session(BaseModel):
     )
     label: str = Field(default="", max_length=40)
     overrides: dict = Field(default_factory=dict)
+    allowlisted: bool = False
+    blocklisted: bool = False
 
     def resolve(self, defaults: Profile) -> Profile:
         """Merge explicit fields over current defaults.
@@ -104,13 +162,17 @@ class Session(BaseModel):
         Returns:
             A validated profile, including any explicit False values.
         """
-        return Profile.model_validate(defaults.model_dump() | self.overrides)
+        data = defaults.model_dump() | self.overrides
+        if "options" in self.overrides and isinstance(self.overrides["options"], dict):
+            data["options"] = defaults.options | self.overrides["options"]
+        return Profile.model_validate(data)
 
 
 class Settings(BaseModel):
     """Configuration stored in StarTools' private plugin data directory."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
+    delivery_mode: Literal["whitelist", "blacklist"] = "whitelist"
     defaults: Profile = Field(default_factory=Profile)
     sessions: list[Session] = Field(default_factory=list, max_length=200)
 
@@ -121,6 +183,21 @@ class Settings(BaseModel):
         for session in self.sessions:
             session.resolve(self.defaults)
         return self
+
+    def permits_delivery(self, session: Session) -> bool:
+        """Apply the current list to a registered destination before scheduling.
+
+        Args:
+            session: An entry from this settings snapshot.
+
+        Returns:
+            Membership in the whitelist or absence from the blacklist.
+        """
+        return (
+            session.allowlisted
+            if self.delivery_mode == "whitelist"
+            else not session.blocklisted
+        )
 
     def for_target(self, target: str) -> Profile:
         """Resolve a platform-specific UMO for a manual request.

@@ -1,3 +1,13 @@
+import { esc as escape, gear } from "./components.js";
+import {
+  display,
+  allowed,
+  audiencePanel,
+  directory,
+  openDispatch,
+  loadGroupNames,
+} from "./audience.js";
+import { editColumn } from "./column-settings.js";
 import { icon } from "./icons.js";
 
 const bridge = window.AstrBotPluginView;
@@ -11,18 +21,24 @@ let catalog,
   editing = false;
 let previewTimer,
   previewVersion = 0,
-  cityVersion = 0,
   saved,
   version = 0;
-const cityLists = new Map();
+
 const session = () => settings.sessions[active];
-const resolved = () => ({ ...settings.defaults, ...session()?.overrides });
-const escape = (value) =>
-  String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+const resolved = () => ({
+  ...settings.defaults,
+  ...session()?.overrides,
+  options: { ...settings.defaults.options, ...session()?.overrides.options },
+});
+function dispatch() {
+  openDispatch(
+    settings,
+    catalog.platforms,
+    revision,
+    session(),
+    JSON.stringify(settings) !== saved,
+  );
+}
 
 function error(message = "") {
   $("#error").textContent = message;
@@ -74,7 +90,7 @@ function modulePanel(profile) {
   ];
   return (
     header(`已选 ${enabled.length} / ${keys.length} 个栏目`, "modules") +
-    "<p>用上下箭头调整阅读顺序，关闭的栏目不会出现在日报中。</p>" +
+    "<p>点击齿轮单独设置栏目，用上下箭头调整阅读顺序。</p>" +
     keys
       .map((key, i) => {
         const [name, source] = catalog.columns[key];
@@ -86,26 +102,15 @@ function modulePanel(profile) {
       <button data-move="${i}" data-step="1" aria-label="下移${name}" ${i === enabled.length - 1 ? "disabled" : ""}>↓</button></div>`
           : ""
       }
-      ${toggle(key, on, name)}</div>`;
+      <button class="gear" aria-label="${escape(name)}设置" title="${escape(name)}设置" data-column="${key}">${gear}</button>${toggle(key, on, name)}</div>`;
       })
       .join("")
   );
 }
 
-function options(entries, selected) {
-  return entries
-    .map(
-      ([value, name]) =>
-        `<option value="${escape(value)}" ${value === selected ? "selected" : ""}>${escape(name)}</option>`,
-    )
-    .join("");
-}
-
 function layoutPanel(p) {
-  return `<div class="group">${header("天气地区", "location")}
-    <div class="row"><select id="province" aria-label="省份">${options(Object.entries(catalog.provinces), p.location.province)}</select>
-    <select id="city" aria-label="城市" disabled><option>${escape(p.location.city)}</option></select></div>
-    <p id="cities-hint">${p.modules.includes("weather") ? "数据来自中央气象台，按气象站名称选择。" : "天气栏目已关闭。"}</p></div>
+  return `<div class="group"><div class="row"><h3>天气地区</h3><button class="link" data-column="weather">管理城市</button></div>
+ <p>${[p.location, ...p.location.others].map((s) => escape(s.city)).join(" · ")}</p></div>
     <div class="group">${header("日报风格", "theme")}<div class="chips">
     <button data-theme="dawn" aria-pressed="${p.theme === "dawn"}">☀　晨光米白</button>
     <button data-theme="night" aria-pressed="${p.theme === "night"}">☾　暮色深蓝</button></div></div>
@@ -114,48 +119,23 @@ function layoutPanel(p) {
     <p>${p.modules.includes("games") ? "优先展示各游戏最新公告。" : "二游公告已关闭，开启后生效。"}</p></div>`;
 }
 
-async function loadCities(province, current) {
-  const key = ++cityVersion;
-  const city = $("#city");
-  city.disabled = true;
-  $("#cities-hint").textContent = "正在读取气象站…";
-  try {
-    if (!cityLists.has(province)) {
-      const data = await bridge.apiGet("cities", { province });
-      cityLists.set(province, data.cities);
-    }
-    if (key !== cityVersion || city !== $("#city")) return;
-    const cities = cityLists.get(province);
-    if (!current) return setField("location", { province, city: cities[0] });
-    city.innerHTML = options(
-      cities.map((name) => [name, name]),
-      current,
-    );
-    city.disabled = false;
-    $("#cities-hint").textContent = cities.includes(current)
-      ? "按中央气象台站点选择，预报采用北京时间。"
-      : "原站点已变更，请重新选择城市。";
-    if (!cities.includes(current)) city.selectedIndex = -1;
-  } catch {
-    if (key === cityVersion && city === $("#city")) {
-      $("#province").value = resolved().location.province;
-      $("#cities-hint").innerHTML =
-        '地区列表加载失败。 <button class="link" data-retry>重试</button>';
-    }
-  }
-}
-
 function schedulePanel(p) {
   const count = settings.sessions.filter(
-    (s) => s.overrides.enabled ?? settings.defaults.enabled,
+    (s) =>
+      allowed(settings, s) &&
+      (s.overrides.enabled ?? settings.defaults.enabled),
   ).length;
+  const tip =
+    session() && !allowed(settings, session())
+      ? "此会话已被名单排除，开启定时也不会发送。"
+      : `名单内有 ${count} 个会话已开启定时推送。`;
   return `<div class="group">${header("自动发送", "enabled")}<div class="row"><span>${session() ? "向当前会话推送" : "默认开启推送"}</span>${toggle("enabled", p.enabled, "自动发送")}</div>
-  <p>${session() ? "关闭后仍可在此会话发送 /日报 查询。" : `只向已添加的会话发送，当前启用 ${count} 个会话。`}</p></div>
+  <p>${tip} <button class="link" data-audience>查看推送名单</button></p></div>
   <div class="group">${header("推送计划 · 北京时间", "schedules")}
   ${p.schedules
     .map(
       (slot, i) => `<div class="period"><div class="row">
-  <input aria-label="推送时间 ${i + 1}" type="time" data-time="${i}" value="${slot.time}" required>
+  <div class="clock"><feed-picker data-time="${i}" data-part="0" aria-label="小时"></feed-picker> : <feed-picker data-time="${i}" data-part="1" aria-label="分钟"></feed-picker></div>
   <button class="link" data-every="${i}">每天</button>${p.schedules.length > 1 ? `<button class="danger" data-delete="${i}">移除</button>` : ""}</div>
   <div class="chips days">${[..."一二三四五六日"].map((day, j) => `<button data-index="${i}" data-day="${j}" aria-label="周${day}" aria-pressed="${slot.days.includes(j)}">${day}</button>`).join("")}</div></div>`,
     )
@@ -167,15 +147,20 @@ function schedulePanel(p) {
 function render() {
   const s = session(),
     p = resolved();
-  $("#scope").innerHTML =
-    '<option value="-1">默认设置</option>' +
-    settings.sessions
-      .map(
-        (item, i) =>
-          `<option value="${i}">${escape(item.label ? item.label + " · " + item.target : item.target)}</option>`,
-      )
-      .join("");
-  $("#scope").value = active;
+  $("#scope").set(
+    [
+      ["-1", "默认设置"],
+      ...settings.sessions.map((item, i) => {
+        const [name, id] = display(item, catalog.platforms);
+        return [
+          String(i),
+          name + (id || item.label ? " · " + item.target.split(":")[0] : ""),
+          id,
+        ];
+      }),
+    ],
+    active,
+  );
   $("#edit").hidden = !s;
   $("#hint").textContent = s
     ? "只修改这个会话。未调整的项目会继续跟随默认设置。"
@@ -183,17 +168,24 @@ function render() {
   document
     .querySelectorAll("[data-tab]")
     .forEach((el) => el.setAttribute("aria-pressed", tab === el.dataset.tab));
+  if (tab === "audience")
+    $("#hint").textContent = "推送名单全局生效，按平台和会话分别控制。";
   panel.innerHTML =
-    tab === "modules"
-      ? modulePanel(p)
-      : tab === "layout"
-        ? layoutPanel(p)
-        : schedulePanel(p);
-  if (tab === "layout") {
-    $("#province").disabled = !p.modules.includes("weather");
-    if (p.modules.includes("weather"))
-      loadCities(p.location.province, p.location.city);
-  }
+    tab === "audience"
+      ? audiencePanel(settings, catalog.platforms)
+      : { modules: modulePanel, layout: layoutPanel, schedule: schedulePanel }[
+          tab
+        ](p);
+  panel.querySelectorAll("feed-picker[data-time]").forEach((picker) => {
+    const part = Number(picker.dataset.part);
+    const values = Array.from({ length: part ? 60 : 24 }, (_, v) =>
+      String(v).padStart(2, "0"),
+    );
+    picker.set(
+      values.map((v) => [v, v]),
+      p.schedules[picker.dataset.time].time.split(":")[part],
+    );
+  });
 }
 
 function queuePreview(delay = 400) {
@@ -212,7 +204,7 @@ function queuePreview(delay = 400) {
       $("#image").hidden = false;
       $("#loading").hidden = true;
       $("#zoom").disabled = false;
-      $("#status").textContent = "单张 PNG";
+      $("#status").textContent = "横版 · PNG";
     } catch (e) {
       if (ticket !== previewVersion) return;
       $("#status").textContent = "预览失败";
@@ -239,6 +231,57 @@ panel.onclick = (event) => {
   const d = btn.dataset,
     p = resolved(),
     slots = structuredClone(p.schedules);
+  if ("column" in d) {
+    const key = d.column;
+    editColumn(key, catalog, p, (draft, games, location) => {
+      const target = session()?.overrides ?? settings.defaults;
+      target.options ??= {};
+      if (draft) target.options[key] = draft;
+      else delete target.options[key];
+      for (const [k, val] of key === "weather"
+        ? [["location", location]]
+        : key === "games"
+          ? [["games", games]]
+          : []) {
+        if (!draft) {
+          if (session()) delete target[k];
+          else
+            target[k] =
+              k === "games"
+                ? catalog.games.slice(0, 3)
+                : { province: "ABJ", city: "北京", others: [] };
+        } else if (JSON.stringify(p[k]) !== JSON.stringify(val))
+          target[k] = val;
+      }
+      changed();
+    });
+    return;
+  }
+  if ("dispatch" in d) return dispatch();
+  if ("audience" in d) {
+    tab = "audience";
+    return render();
+  }
+  if ("add" in d) return openEditor(false);
+  if ("mode" in d) {
+    settings.delivery_mode = d.mode;
+    return changed(false);
+  }
+  if ("member" in d || "batch" in d) {
+    const key =
+      settings.delivery_mode === "whitelist" ? "allowlisted" : "blocklisted";
+    if ("member" in d) {
+      const s = settings.sessions[d.member];
+      s[key] = !s[key];
+    } else settings.sessions.forEach((s) => (s[key] = d.batch === "all"));
+    return changed(false);
+  }
+  if ("configure" in d) {
+    active = Number(d.configure);
+    tab = "schedule";
+    render();
+    return queuePreview();
+  }
   if ("reset" in d) return setField(d.reset, undefined);
   if ("toggle" in d)
     return d.toggle === "enabled"
@@ -253,7 +296,7 @@ panel.onclick = (event) => {
   if ("game" in d) return toggleList("games", d.game);
   if ("theme" in d) return setField("theme", d.theme);
   if ("limit" in d) return setField("limit", Number(d.limit));
-  if ("retry" in d) return render();
+
   if ("day" in d) {
     const day = Number(d.day),
       days = slots[d.index].days;
@@ -271,16 +314,12 @@ panel.onclick = (event) => {
 };
 
 panel.onchange = ({ target }) => {
-  if (target.id === "province") loadCities(target.value);
-  if (target.id === "city")
-    setField("location", {
-      province: $("#province").value,
-      city: target.value,
-    });
   if ("time" in target.dataset) {
     const slots = structuredClone(resolved().schedules);
-    if (!target.value) return render();
-    slots[target.dataset.time].time = target.value;
+    const selected = slots[target.dataset.time];
+    const time = selected.time.split(":");
+    time[Number(target.dataset.part)] = target.value;
+    selected.time = time.join(":");
     setField("schedules", slots);
   }
 };
@@ -292,6 +331,7 @@ function openEditor(edit) {
   $("#target").value = edit ? session().target : "";
   $("#form-error").textContent = "";
   $("#remove").hidden = !edit;
+  directory(settings, catalog.platforms, edit ? session() : null);
   $("#session").showModal();
 }
 
@@ -311,8 +351,22 @@ $("#session-form").onsubmit = (event) => {
     $("#form-error").textContent = "这个会话已存在，请从配置对象中选择。";
     return;
   }
-  if (editing) Object.assign(session(), { target, label });
-  else active = settings.sessions.push({ target, label, overrides: {} }) - 1;
+  const member =
+    settings.delivery_mode === "whitelist" ? "allowlisted" : "blocklisted";
+  const joined = $("#join").getAttribute("aria-checked") === "true";
+  const fields = { target, label, [member]: joined };
+  if (editing) {
+    if (session().target !== target)
+      Object.assign(session(), { allowlisted: false, blocklisted: false });
+    Object.assign(session(), fields);
+  } else
+    active =
+      settings.sessions.push({
+        overrides: {},
+        allowlisted: false,
+        blocklisted: false,
+        ...fields,
+      }) - 1;
   $("#session").close();
   changed();
 };
@@ -342,7 +396,15 @@ $("#refresh").onclick = () => (settings ? queuePreview(0) : location.reload());
 $("#zoom").onclick = $("#image").onclick = () => {
   $("#full img").src = $("#image").src;
   $("#full").showModal();
-  $("#full").scrollTop = 0;
+  const img = $("#full img");
+  img.classList.remove("actual");
+  $("#scale").textContent = "原图大小";
+  $(".viewport").scrollTo(0, 0);
+};
+$("#send").onclick = dispatch;
+$("#scale").onclick = $("#full img").onclick = () => {
+  const actual = $("#full img").classList.toggle("actual");
+  $("#scale").textContent = actual ? "适应宽度" : "原图大小";
 };
 $("#close").onclick = () => $("#full").close();
 $("#save").onclick = async () => {
@@ -372,7 +434,10 @@ try {
   catalog = await bridge.apiGet("settings");
   ({ settings, revision } = catalog);
   saved = JSON.stringify(settings);
-  $("#scope").disabled = $("#add").disabled = false;
+  $("#send").disabled = $("#add").disabled = false;
+  loadGroupNames(settings, catalog.platforms, () => {
+    if (tab === "audience" || tab === "modules") render();
+  });
   state();
   render();
   queuePreview(0);

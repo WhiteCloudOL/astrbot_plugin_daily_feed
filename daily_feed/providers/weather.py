@@ -32,6 +32,13 @@ def parse_weather(data: dict, city: str, now: datetime) -> list[FeedItem]:
         wind = real["wind"]["direct"] + real["wind"]["power"]
         if "9999" not in wind:
             parts.append(wind)
+    extra = []
+    if parts and -100 < observed.get("feelst", 9999) < 80:
+        extra.append(f"体感 {observed['feelst']:g}°C")
+    for key, name in (("sunrise", "日出"), ("sunset", "日落")):
+        value = real.get("sunriseSunset", {}).get(key, "")
+        if value and value.startswith(now.strftime("%Y-%m-%d ")) and len(value) >= 16:
+            extra.append(f"{name} {value[11:16]}")
     forecasts = []
     for day in data["predict"]["detail"]:
         if day["date"] != now.date().isoformat():
@@ -45,4 +52,10 @@ def parse_weather(data: dict, city: str, now: datetime) -> list[FeedItem]:
                 forecasts.append(f"{label}{val['info']} {val['temperature']}°C")
     if not parts and not forecasts:
         raise ValueError("Stale weather data")
-    return [FeedItem(city + "   " + "   ".join(forecasts), "  ·  ".join(parts))]
+    return [
+        FeedItem(
+            city + "   " + "   ".join(forecasts),
+            "  ·  ".join(parts),
+            "  ·  ".join(extra),
+        )
+    ]

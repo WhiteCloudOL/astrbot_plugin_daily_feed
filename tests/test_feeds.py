@@ -124,4 +124,9 @@ def test_disabled_sources_are_skipped_and_failure_keeps_remaining_image():
         and sections[1].items[0].title == "show"
     )
     image = Image.open(BytesIO(NewspaperRenderer("dawn").render(sections, NOW)))
-    assert image.format == "PNG" and image.width == 1080 and not image.is_animated
+    assert (
+        image.format == "PNG"
+        and image.width == 1792
+        and image.width > image.height
+        and not image.is_animated
+    )

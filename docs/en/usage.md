@@ -10,13 +10,29 @@ Install the [plugin repository](https://github.com/WhiteCloudOL/astrbot_plugin_d
 
 ## Edit the report
 
-**信息栏目** enables and reorders sections. Keep at least one. The 11 options cover weather, headlines, AI, technology, Steam deals, Epic giveaways, game announcements, finance, sports, Bilibili rankings and anime schedules. Each request returns one PNG. Send `/日报` or `/dai` in any enabled chat to see its edition.
+Use **信息栏目** to toggle and reorder 13 sections. The seven enabled by default cover weather, headlines, AIHOT, phones and PC hardware, Steam, Epic and game announcements. The other six cover technology, developers, finance, sports, popular Bilibili videos and anime. Send `/日报` or `/dai` to receive one landscape PNG.
 
 ![Section switches and preview](../images/studio.png)
 
-**地区与版式** selects the Chinese province and weather station, light or dark design, up to six entries per section and individual games. Weather starts in Beijing. Enable the weather section before changing its station.
+Select the gear on **本地天气** or open **地区与版式 → 管理城市**. Choose a province and city, then click **添加城市**. Repeat across provinces for up to six cities. Use **上移** to move a city up and **移除** to remove it. Click **应用设置** to preview, then **保存设置** to persist. Weather starts in Beijing. The general article limit does not truncate the city list.
 
-![Weather and layout](../images/layout.png)
+![Multiple cities](../images/weather-dialog.png)
+
+The other gears control entry counts, summaries, keywords and source-specific filters. Separate keywords with spaces or commas. Any included term matches and exclusions take priority. Select AIHOT highlights, product categories, price and discount limits, upcoming giveaways or a minimum video view count. Hardware, game and video sections can show thumbnails. **地区与版式** sets the theme and a shared limit of one to six articles. Click **放大** to inspect the image.
+
+[Steam filters](../images/steam-settings.png) · [Night layout](../images/layout.png)
+
+## Manage recipients and send now
+
+Open **推送名单** next to **定时推送**. Click **添加会话** and select a bot and chat type. AIOCQHTTP supports searching groups by name or number. The browser requests group icons from QQ and falls back to initials. QQ Official accepts OpenIDs or a full `/sid` result. After a restart, interact with the bot in the group first so the adapter can recover the chat context.
+
+**白名单** allows only checked destinations by default. **黑名单** excludes checked destinations from the registered sessions. The two lists are saved separately. They apply to both scheduled and manual delivery. Chat commands remain available. Click **设置** beside a chat to customize its edition.
+
+![Delivery lists](../images/audience.png)
+
+Save first, then click **手动推送** in the preview header or below the list. Choose recipients and confirm. Each receives its own saved edition even when scheduling is disabled. Submission to the adapter does not guarantee receipt.
+
+[Confirm recipients](../images/push.png)
 
 ## Schedule delivery
 
@@ -25,5 +41,7 @@ Under **定时推送**, toggle **自动发送** and choose weekdays and times in
 <img src="../images/mobile.png" width="330" alt="Schedule editor">
 
 **编辑 → 移除会话** removes the session after saving. Its manual queries then use the default profile. Network timeout, cache lifetime and scheduler polling interval are in AstrBot's plugin configuration. Back up the private settings in `data/plugin_data/astrbot_plugin_daily_feed/`.
+
+Version 2.0 destinations migrate to the allowlist with their schedule switches unchanged. The original six default sections gain the hardware section. Reload the plugin and refresh the page after updating.
 
 When upgrading from AI Daily, disable the original plugin, enable Daily Feed in the relevant AstrBot profiles, and re-enter the destinations and schedules. The repository installer does not import old settings. The former AIHOT commands with arguments and Markdown options have been removed.

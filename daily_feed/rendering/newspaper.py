@@ -1,18 +1,84 @@
 """Typeset one responsive PNG using the plugin's offline font family."""
 
 import math
+import re
+from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
-from itertools import groupby
+from itertools import combinations, groupby
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from ..catalog import COLUMNS
 from ..models import FeedSection
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
-WIDTH = 1080
+COLUMN = 796
+GUTTER = 80
+MARGIN = 60
+HEADER = 272
+FOOTER = 106
+
+
+@dataclass
+class _Story:
+    title: list[str]
+    detail: list[str]
+    note: str
+    cover: Image.Image | None
+
+    @property
+    def height(self) -> int:
+        return (
+            max(
+                112 if self.cover else 0,
+                len(self.title) * 44 + len(self.detail) * 35 + (37 if self.note else 0),
+            )
+            + 44
+        )
+
+
+@dataclass
+class _Block:
+    key: str
+    stories: list[_Story]
+    continued: bool = False
+
+    @property
+    def height(self) -> int:
+        return 112 + sum(row.height for row in self.stories)
+
+
+def _columns(blocks: list[_Block]) -> list[list[_Block]]:
+    """Find a balanced newspaper layout without changing the reading order."""
+    if len(blocks) == 1:
+        first = blocks[0]
+        if len(first.stories) == 1:
+            return [blocks]
+        mid = (len(first.stories) + 1) // 2
+        return [
+            [_Block(first.key, first.stories[:mid])],
+            [_Block(first.key, first.stories[mid:], True)],
+        ]
+    heights = [block.height for block in blocks]
+    best_score = math.inf
+    best = []
+    # At most 13 sections, so every possible break between sections is cheap.
+    for count in range(2, min(len(blocks), 6) + 1):
+        width = 2 * MARGIN + count * COLUMN + (count - 1) * GUTTER
+        for breaks in combinations(range(1, len(blocks)), count - 1):
+            stops = (0, *breaks, len(blocks))
+            spans = list(zip(stops, stops[1:]))
+            totals = [sum(heights[start:end]) for start, end in spans]
+            tallest = max(totals)
+            ratio = width / (HEADER + FOOTER + tallest)
+            imbalance = sum((1 - height / tallest) ** 2 for height in totals) / count
+            score = abs(math.log(ratio / 1.62)) + imbalance + max(0, 1.22 - ratio) * 4
+            if score < best_score:
+                best_score = score
+                best = [blocks[start:end] for start, end in spans]
+    return best
 
 
 class NewspaperRenderer:
@@ -99,6 +165,12 @@ class NewspaperRenderer:
                     if c in "，。？！：；、）】》”" or current[-1:] in "（《【“"
                     else ""
                 )
+                if (
+                    c.isascii()
+                    and c.isalnum()
+                    and (word := re.search(r"[A-Za-z0-9]{1,14}$", current))
+                ):
+                    carry = word.group()
                 lines.append(current[: len(current) - len(carry)].rstrip())
                 current = carry
                 used = self._measure(carry, size)
@@ -110,40 +182,44 @@ class NewspaperRenderer:
         lines.append(current.rstrip())
         return lines
 
-    def _masthead(self, now: datetime):
+    def _masthead(self, now: datetime, width: int):
         draw = self.draw
-        draw.rectangle((0, 0, WIDTH, 256), self.sky)
+        draw.rectangle((0, 0, width, 223), self.sky)
+        offset = width - 1040
         sun = "#ffb574" if self.dark else "#ff794c"
-        draw.ellipse((736, 35, 912, 211), sun)
+        draw.ellipse((offset + 665, 25, offset + 841, 201), sun)
         if self.dark:
-            draw.ellipse((710, 13, 861, 164), self.sky)
-            for i in range(20):
-                x = 490 + (i * 397) % 570
-                y = 18 + (i * 91) % 112
-                draw.ellipse((x, y, x + 2, y + 2), self.muted)
+            draw.ellipse((offset + 641, 4, offset + 792, 155), self.sky)
+            for i in range(24):
+                x = offset + 465 + (i * 397) % 565
+                y = 14 + (i * 91) % 104
+                draw.ellipse((x, y, x + 3, y + 3), self.muted)
         shades = (
             ("#3d6174", "#285266", "#153b50")
             if self.dark
             else ("#b9d4cb", "#699f99", "#25585d")
         )
-        for i, shade in enumerate(shades):
+        start = max(432, width // 2)
+        for index, shade in enumerate(shades):
             ridge = []
-            for x in range(420, 1082, 2):
+            for x in range(start, width + 2, 2):
+                t = (x - start) / (width - start)
                 h = (
-                    23 * math.sin(x / 58 + i * 4)
-                    + 11 * math.sin(x / 25 - 3 * i)
+                    25 * math.sin(x / 82 + index * 4)
+                    + 11 * math.sin(x / 29 - 3 * index)
                     + 3 * math.cos(x / 7)
                 )
                 y = (
-                    166
-                    + i * 32
-                    + h
-                    + (610 - x) * 0.13
-                    + max(620 + i * 36 - x, 0) * 0.55
+                    220
+                    + index * 35
+                    + math.sin(5 * t) * 17
+                    - (135 + h) * t
+                    + max(0, 0.22 - t) * 96
                 )
-                ridge.append((x, min(256, y)))
-            draw.polygon([*ridge, (1080, 256), (420, 256)], fill=shade)
-        for x, y, w in [(600, 83, 17), (641, 65, 11), (675, 89, 9)]:
+                ridge.append((x, min(223, y)))
+            draw.polygon([*ridge, (width, 223), (start, 223)], fill=shade)
+        for x, y, w in [(528, 84, 17), (566, 65, 11), (598, 91, 9)]:
+            x += offset
             draw.line(
                 [
                     (x - w, y - 5),
@@ -155,81 +231,175 @@ class NewspaperRenderer:
                 self.ink,
                 3,
             )
-        for x, y, w in [
-            (900, 107, 111),
-            (937, 117, 84),
-            (521, 149, 103),
-            (576, 159, 69),
-        ]:
+        for x, y, w in [(827, 77, 112), (863, 87, 84), (503, 139, 103), (548, 149, 69)]:
             draw.rounded_rectangle(
-                (x, y, x + w, y + 3), 2, self.muted if self.dark else self.paper
+                (offset + x, y, offset + x + w, y + 3),
+                2,
+                self.muted if self.dark else self.paper,
             )
-        self._line(54, 48, "D A I L Y   /   F E E D", 23, self.accent, 1)
-        self._line(50, 125, "朝闻日报", 88, self.ink, 3)
+        self._line(MARGIN, 57, "D A I L Y    F E E D", 23, self.accent, 1)
         self._line(
-            55,
-            210,
-            f"{now:%Y.%m.%d}    星期{'一二三四五六日'[now.weekday()]}    {now:%H:%M}",
-            29,
+            MARGIN - 3,
+            139 if width >= 1500 else 123,
+            "朝闻日报",
+            85 if width >= 1500 else 71,
             self.ink,
+            3,
         )
-        draw.rectangle((0, 255, WIDTH, 259), self.ink)
+        if width >= 1500:
+            draw.line((462, 50, 462, 172), self.rule, 3)
+            self._line(512, 85, f"{now:%Y . %m . %d}", 44, self.ink, 1)
+            self._line(
+                514,
+                150,
+                f"星期{'一二三四五六日'[now.weekday()]}    /    {now:%H:%M}  北京时间",
+                26,
+                self.muted,
+            )
+        else:
+            self._line(
+                MARGIN,
+                199,
+                f"{now:%Y.%m.%d}   星期{'一二三四五六日'[now.weekday()]}    {now:%H:%M}",
+                22,
+                self.ink,
+            )
+        draw.rectangle((0, 222, width, 226), self.ink)
+
+    def _draw_block(self, block: _Block, x: int, y: int, extra: int) -> int:
+        name, source = COLUMNS[block.key]
+        if block.continued:
+            name += "  ·  续"
+        with Image.open(ASSETS / "icons" / f"{block.key}.png") as icon:
+            self.draw.rounded_rectangle(
+                (x, y - 3, x + 55, y + 52), 13, "#e7efed" if self.dark else self.sky
+            )
+            symbol = icon.resize((50, 50), Image.Resampling.LANCZOS)
+            self.canvas.paste(symbol, (x + 3, y), symbol)
+
+        self._line(x + 73, y + 22, name, 41, self.ink, 1)
+        self._line(x + COLUMN, y + 25, source, 24, self.muted, right=True)
+        self.draw.line((x, y + 65, x + COLUMN, y + 65), self.ink, 2)
+        self.draw.line((x, y + 65, x + 47, y + 65), self.accent, 5)
+        y += 72
+        for i, row in enumerate(block.stories):
+            if i:
+                self.draw.line((x, y, x + COLUMN, y), self.rule, 2)
+            y += 22 + extra // 2
+            top = y
+            if row.cover:
+                self.canvas.paste(
+                    row.cover,
+                    (x + COLUMN - 198, top + (row.height - 44 - 112) // 2),
+                    self.cover_mask,
+                )
+            for line in row.title:
+                self._line(x, y + 21, line, 32, self.ink, 0)
+                y += 44
+            for line in row.detail:
+                self._line(x, y + 23, line, 25, self.muted)
+                y += 35
+            if row.note:
+                self._line(
+                    x,
+                    y + 24,
+                    row.note,
+                    24,
+                    self.accent if block.key in {"steam", "epic"} else self.muted,
+                )
+                y += 37
+            y = top + row.height - 44 + 22 + extra - extra // 2
+        return y + 40
 
     def render(self, sections: list[FeedSection], now: datetime) -> bytes:
-        """Render the full report on a single RGB canvas.
+        """Typeset one landscape PNG with balanced, ordered columns.
 
         Args:
-            sections: Ordered, filtered source content.
-            now: Time shown on the masthead.
+            sections: Selected sections with their deduplicated stories.
+            now: Issue time in UTC+8.
 
         Returns:
-            Encoded PNG bytes.
+            A single image with every selected section.
         """
-        height = 289
-        layout = []
+        blocks = []
         for section in sections:
             rows = []
-            height += 79
             for item in section.items:
-                lines = self._wrap(item.title, 35, 905)
-                note = self._wrap(item.note, 26, 910, 1)[0]
-                rows.append((lines, note))
-                height += len(lines) * 48 + (38 if note else 0) + 28
-            height += 30
-            layout.append((section, rows))
-        canvas = Image.new("RGB", (WIDTH, height + 92), self.paper)
-        self.draw = ImageDraw.Draw(canvas)
-        self._masthead(now)
-        y = 289
-        for section, rows in layout:
-            name, source = COLUMNS[section.key]
-            self.draw.rounded_rectangle((54, y + 8, 64, y + 48), 5, self.accent)
-            self._line(84, y + 26, name, 41, self.ink, 1)
-            self._line(1022, y + 27, source, 26, self.muted, right=True)
-            self.draw.line((54, y + 67, 1026, y + 67), self.rule, 2)
-            y += 79
-            for rank, (lines, note) in enumerate(rows, 1):
-                self._line(56, y + 32, f"{rank:02}", 27, self.accent, 1)
-                for line in lines:
-                    self._line(123, y + 32, line, 35, self.ink)
-                    y += 48
-                if note:
-                    self._line(
-                        124,
-                        y + 27,
-                        note,
-                        26,
-                        self.accent if section.key in {"steam", "epic"} else self.muted,
+                cover = None
+                if item.cover:
+                    try:
+                        with Image.open(
+                            BytesIO(item.cover), formats=("JPEG", "PNG", "WEBP")
+                        ) as original:
+                            if original.width * original.height <= 9_000_000:
+                                original.draft("RGB", (396, 224))
+                                cover = ImageOps.fit(
+                                    original.convert("RGB"),
+                                    (198, 112),
+                                    method=Image.Resampling.LANCZOS,
+                                )
+                    except (OSError, ValueError, Image.DecompressionBombError):
+                        cover = None
+                available = COLUMN - 220 if cover else COLUMN
+                rows.append(
+                    _Story(
+                        self._wrap(item.title, 32, available, 3),
+                        self._wrap(
+                            item.detail,
+                            25,
+                            available,
+                            4 if section.key in {"ai", "digital"} else 3,
+                        )
+                        if item.detail
+                        else [],
+                        self._wrap(item.note, 24, available, 1)[0],
+                        cover,
                     )
-                    y += 38
-                y += 28
-            y += 30
-        self.draw.line((54, y, 1026, y), self.ink, 3)
-        self._line(54, y + 44, "朝闻日报   /   DAILY FEED", 24, self.ink, 1)
+                )
+            blocks.append(_Block(section.key, rows))
+        columns = _columns(blocks)
+        heights = [sum(block.height for block in col) for col in columns]
+        body = max(heights)
+        height = HEADER + body + FOOTER
+        width = max(
+            2 * MARGIN + len(columns) * COLUMN + (len(columns) - 1) * GUTTER,
+            int(height * 1.25),
+        )
+        if len(columns) == 1:
+            width = 1080
+        canvas = Image.new("RGB", (width, height), self.paper)
+        self.canvas = canvas
+        self.cover_mask = Image.new("L", (198, 112))
+        ImageDraw.Draw(self.cover_mask).rounded_rectangle((0, 0, 197, 111), 12, 255)
+        self.draw = ImageDraw.Draw(canvas)
+        self._masthead(now, width)
+        spacing = (width - 2 * MARGIN - len(columns) * COLUMN) // max(
+            1, len(columns) - 1
+        )
+        for col, (group, used) in enumerate(zip(columns, heights, strict=True)):
+            x = (
+                MARGIN + col * (COLUMN + spacing)
+                if len(columns) > 1
+                else (width - COLUMN) // 2
+            )
+            if col:
+                divider = x - spacing // 2
+                self.draw.line(
+                    (divider, HEADER, divider, HEADER + body - 50), self.rule, 2
+                )
+            extra = min(
+                105, (body - used) // sum(len(block.stories) for block in group)
+            )
+            y = HEADER
+            for block in group:
+                y = self._draw_block(block, x, y, extra)
+        y = height - FOOTER
+        self.draw.line((MARGIN, y, width - MARGIN, y), self.ink, 3)
+        self._line(MARGIN, y + 50, "朝闻日报    /    DAILY FEED", 24, self.ink, 1)
         self._line(
-            1024,
-            y + 44,
-            f"{len(sections)} 个栏目    ·    北京时间",
+            width - MARGIN,
+            y + 50,
+            f"{len(sections)} 个栏目   ·   北京时间",
             24,
             self.muted,
             right=True,

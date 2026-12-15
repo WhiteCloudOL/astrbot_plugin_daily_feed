@@ -37,6 +37,8 @@ class DeliveryScheduler:
         self.sent = {k: v for k, v in self.sent.items() if v == day}
         groups = {}
         for session in settings.sessions:
+            if not settings.permits_delivery(session):
+                continue
             profile = session.resolve(settings.defaults)
             if not profile.enabled:
                 continue

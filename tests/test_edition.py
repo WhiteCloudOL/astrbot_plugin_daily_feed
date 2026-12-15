@@ -1,0 +1,150 @@
+"""Regressions for profile filters, date boundaries, and optional thumbnails."""
+
+import asyncio
+import json
+from datetime import datetime
+
+from daily_feed.models import CST, FeedItem, FeedSection
+from daily_feed.profiles import (
+    ColumnOptions,
+    Location,
+    Profile,
+    Session,
+    Settings,
+    Station,
+)
+from daily_feed.providers.covers import attach_covers
+from daily_feed.providers.press import parse_aihot
+from daily_feed.service import FeedService
+
+NOW = datetime(2026, 1, 2, 12, tzinfo=CST)
+
+
+def test_aihot_checks_publication_time_not_discovery_time():
+    items = [
+        {
+            "title": "old",
+            "publishedAt": "2026-01-01T04:00:00Z",
+            "discoveredAt": "2026-01-02T03:59:00Z",
+        },
+        {
+            "title": "current",
+            "publishedAt": "2026-01-02T03:30:00Z",
+            "summary": "Fresh",
+            "category": "paper",
+        },
+        {"title": "undated", "publishedAt": None},
+    ]
+    entries = parse_aihot(json.dumps({"items": items}).encode(), NOW)
+    assert len(entries) == 1
+    _, item = entries[0]
+    assert item.title == "current" and item.detail == "Fresh" and "11:30" in item.note
+
+
+def test_city_selection_survives_single_station_failure_and_article_limit():
+    class Weather:
+        async def fetch(self, url, ttl=0):
+            if url.endswith("AZJ"):
+                raise TimeoutError
+            if url.endswith("ABJ"):
+                return json.dumps([{"city": "北京", "code": "sample"}])
+            return json.dumps(
+                {
+                    "data": {
+                        "real": {
+                            "station": {"city": "北京"},
+                            "weather": {"temperature": 10, "humidity": 50},
+                            "publish_time": "2026-01-02 11:58",
+                            "wind": {"direct": "东风", "power": "微风"},
+                        },
+                        "predict": {"detail": []},
+                    }
+                }
+            )
+
+    profile = Profile(
+        modules=["weather"],
+        limit=1,
+        location=Location(others=[Station(province="AZJ", city="杭州")]),
+    )
+    weather = asyncio.run(FeedService(Weather()).collect(profile, NOW))[0]
+    assert not weather.failed and len(weather.items) == 2
+    assert "10°C" in weather.items[0].note and "杭州" in weather.items[1].title
+
+
+def test_section_overrides_keep_other_columns_and_filter_before_limit():
+    class Store:
+        async def fetch(self, url):
+            return json.dumps(
+                {
+                    "specials": {
+                        "items": [
+                            {
+                                "name": name,
+                                "discounted": True,
+                                "currency": "CNY",
+                                "original_price": 10000,
+                                "final_price": price,
+                                "discount_percent": 100 - price // 100,
+                            }
+                            for name, price in [
+                                ("skip", 1000),
+                                ("costly", 7000),
+                                ("next", 3000),
+                                ("best", 2000),
+                            ]
+                        ]
+                    }
+                }
+            )
+
+    prefs = Settings(
+        defaults=Profile(
+            modules=["steam"], limit=1, options={"news": ColumnOptions(detail=False)}
+        ),
+        sessions=[
+            Session(
+                target="test:FriendMessage:4",
+                overrides={
+                    "options": {
+                        "steam": {"sort": "price", "exclude": "skip", "discount": 50}
+                    }
+                },
+            )
+        ],
+    )
+    p = prefs.for_target("test:FriendMessage:4")
+    assert not p.options["news"].detail
+    section = asyncio.run(FeedService(Store()).collect(p, NOW))[0]
+    assert [i.title for i in section.items] == ["best"]
+
+
+def test_covers_ignore_untrusted_hosts_and_disabled_columns():
+    class Images:
+        requests = []
+
+        async def fetch(self, url, *, ttl, cover):
+            self.requests.append(url)
+            return b"thumbnail"
+
+    good = "https://shared.akamai.steamstatic.com/image.jpg"
+    sections = [
+        FeedSection(
+            "steam",
+            [
+                FeedItem("one", cover_url=good),
+                FeedItem(
+                    "two", cover_url="https://cdn1.epicgames.com.example.org/test"
+                ),
+            ],
+        ),
+        FeedSection("epic", [FeedItem("three", cover_url=good)]),
+    ]
+    client = Images()
+    asyncio.run(
+        attach_covers(
+            client, sections, Profile(options={"epic": ColumnOptions(covers=False)})
+        )
+    )
+    assert client.requests == [good] and sections[0].items[0].cover == b"thumbnail"
+    assert not sections[0].items[1].cover and not sections[1].items[0].cover

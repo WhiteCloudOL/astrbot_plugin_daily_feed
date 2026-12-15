@@ -12,6 +12,9 @@ CST = timezone(timedelta(hours=8))
 class FeedItem:
     title: str
     note: str = ""
+    detail: str = ""
+    cover_url: str = ""
+    cover: bytes = b""
 
 
 @dataclass

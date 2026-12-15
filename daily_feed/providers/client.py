@@ -26,11 +26,12 @@ class FeedClient:
         """Release pooled HTTP connections."""
         await self.client.aclose()
 
-    async def fetch(self, url: str, ttl: int = 0) -> bytes:
+    async def fetch(self, url: str, ttl: int = 0, *, cover: bool = False) -> bytes:
         """Coalesce requests for the same source and cache successful responses.
 
         Args:
             url: URL constructed by an internal provider.
+            cover: Disable redirects and cap the transfer for remote thumbnails.
             ttl: Override in seconds for slowly changing directories.
 
         Returns:
@@ -41,12 +42,14 @@ class FeedClient:
             if cached and cached[0] > monotonic():
                 return cached[1]
             async with asyncio.timeout(self.timeout):
-                async with self.client.stream("GET", url) as resp:
+                async with self.client.stream(
+                    "GET", url, follow_redirects=not cover
+                ) as resp:
                     resp.raise_for_status()
                     body = bytearray()
                     async for block in resp.aiter_bytes():
                         body.extend(block)
-                        if len(body) > 3_000_000:
+                        if len(body) > (1_800_000 if cover else 3_000_000):
                             raise ValueError("Response too large")
             raw = bytes(body)
             self.cache[url] = (monotonic() + (ttl or self.ttl), raw)

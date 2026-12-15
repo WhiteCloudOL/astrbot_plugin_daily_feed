@@ -60,10 +60,11 @@ def test_scheduled_retry_only_reaches_the_failed_session(tmp_path):
                 schedules=[Schedule(time="08:00"), Schedule(time="08:00", days=[4])],
             ),
             sessions=[
-                Session(target=FIRST),
-                Session(target=SECOND),
+                Session(target=FIRST, allowlisted=True),
+                Session(target=SECOND, allowlisted=True),
                 Session(
                     target="third:FriendMessage:77",
+                    allowlisted=True,
                     overrides={"schedules": [{"days": [3], "time": "08:00"}]},
                 ),
             ],
@@ -75,3 +76,36 @@ def test_scheduled_retry_only_reaches_the_failed_session(tmp_path):
 
     asyncio.run(run())
     assert deliveries == [FIRST, SECOND, SECOND]
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [("whitelist", [FIRST]), ("blacklist", [FIRST, "third:FriendMessage:77"])],
+)
+def test_delivery_lists_filter_schedules_without_blocking_chat(
+    tmp_path, mode, expected
+):
+    class Builder:
+        async def build(self, profile, *, scheduled):
+            return b"png"
+
+    delivered = []
+
+    async def send(target, png):
+        delivered.append(target)
+        return True
+
+    prefs = Settings(
+        defaults=Profile(enabled=True),
+        sessions=[
+            Session(target=FIRST, allowlisted=True),
+            Session(target=SECOND, blocklisted=True, overrides={"modules": ["ai"]}),
+            Session(target="third:FriendMessage:77"),
+        ],
+    )
+    assert prefs.delivery_mode == "whitelist"
+    prefs.delivery_mode = mode
+    assert prefs.for_target(SECOND).modules == ["ai"]
+    scheduler = DeliveryScheduler(tmp_path / "state.json", Builder(), send)
+    asyncio.run(scheduler.dispatch(prefs, datetime(2026, 1, 2, 8, tzinfo=CST)))
+    assert delivered == expected

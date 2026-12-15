@@ -5,6 +5,7 @@ from datetime import datetime
 
 from .models import CST
 from .profiles import Profile
+from .providers.covers import attach_covers
 from .rendering.newspaper import NewspaperRenderer
 from .service import FeedService
 
@@ -34,6 +35,7 @@ class ReportBuilder:
             sections = await self.feeds.collect(profile, now)
             if scheduled and all(s.failed for s in sections):
                 raise RuntimeError("All selected sources failed")
+            await attach_covers(self.feeds.client, sections, profile)
             return await asyncio.to_thread(
                 NewspaperRenderer(profile.theme).render, sections, now
             )

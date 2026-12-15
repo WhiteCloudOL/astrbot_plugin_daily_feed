@@ -30,9 +30,8 @@
               ><button id="add" class="link" disabled>＋ 添加会话</button>
             </div>
             <div class="row">
-              <select id="scope" disabled>
-                <option>默认设置</option></select
-              ><button id="edit" hidden>编辑</button>
+              <feed-picker id="scope" aria-label="配置对象"></feed-picker>
+              <button id="edit" hidden>编辑</button>
             </div>
             <p id="hint">未单独配置的会话沿用默认设置。</p>
           </div>
@@ -40,6 +39,7 @@
             <button data-tab="modules" aria-pressed="true">信息栏目</button>
             <button data-tab="layout">地区与版式</button>
             <button data-tab="schedule">定时推送</button>
+            <button data-tab="audience">推送名单</button>
           </nav>
           <div id="panel"></div>
         </section>
@@ -49,7 +49,8 @@
             <div class="actions">
               <span id="status" aria-live="polite"></span
               ><button class="link" id="refresh">刷新</button
-              ><button id="zoom" disabled>放大</button>
+              ><button id="zoom" disabled>放大</button
+              ><button class="primary" id="send" disabled>手动推送</button>
             </div>
           </div>
           <div id="canvas">
@@ -59,9 +60,10 @@
         </aside>
       </div>
     </main>
-    <dialog id="session">
-      <form id="session-form">
+    <feed-modal id="session" hidden>
+      <form id="session-form" novalidate>
         <h2 id="form-title">添加会话</h2>
+        <div id="directory"></div>
         <label
           >备注名称<input
             id="label"
@@ -78,6 +80,7 @@
             placeholder="平台实例:GroupMessage:会话编号"
         /></label>
         <p>在对应群聊或私聊发送 /sid，粘贴完整结果。不同平台的会话独立配置。</p>
+        <div id="membership"></div>
         <p id="form-error" role="alert"></p>
         <div class="row">
           <button type="button" id="remove" class="danger">移除会话</button>
@@ -87,10 +90,15 @@
           </div>
         </div>
       </form>
-    </dialog>
-    <dialog id="full">
-      <button id="close">关闭预览</button><img alt="日报原图" />
-    </dialog>
+    </feed-modal>
+    <feed-modal id="column-settings" hidden></feed-modal>
+    <feed-modal id="dispatch" hidden></feed-modal>
+    <feed-modal id="full" hidden>
+      <div class="viewer-tools">
+        <button id="scale">原图大小</button><button id="close">关闭预览</button>
+      </div>
+      <div class="viewport"><img alt="日报原图" /></div>
+    </feed-modal>
     <script type="module" src="./studio.js"></script>
   </body>
 </html>

@@ -12,6 +12,7 @@ from astrbot.api.star import Context, Star, StarTools
 
 from .daily_feed.delivery import DeliveryScheduler
 from .daily_feed.models import CST
+from .daily_feed.platforms import can_deliver
 from .daily_feed.providers.client import FeedClient
 from .daily_feed.report import ReportBuilder
 from .daily_feed.service import FeedService
@@ -32,7 +33,9 @@ class DailyFeedPlugin(Star):
             max(60, min(1800, int(config.get("cache_ttl", 300)))),
         )
         self.reports = ReportBuilder(FeedService(self.client))
-        self.studio = StudioController(root / "settings.json", self.reports)
+        self.studio = StudioController(
+            root / "settings.json", self.reports, self.context
+        )
         self.scheduler = DeliveryScheduler(
             root / "delivery_state.json", self.reports, self._send
         )
@@ -41,6 +44,8 @@ class DailyFeedPlugin(Star):
             ("settings", self.studio.settings_view, ["GET", "POST"]),
             ("cities", self.studio.cities_view, ["GET"]),
             ("preview", self.studio.preview_view, ["POST"]),
+            ("contacts", self.studio.contacts_view, ["GET"]),
+            ("send", self.studio.send_view, ["POST"]),
         ]:
             context.register_web_api(
                 f"/{PLUGIN_NAME}/{name}", callback, methods, f"Daily Feed {name}"
@@ -58,11 +63,21 @@ class DailyFeedPlugin(Star):
         """
         profile = self.studio.settings.for_target(event.unified_msg_origin)
         png = await self.reports.build(profile)
-        yield event.chain_result([Image.fromBytes(png)])
+        yield event.chain_result([Image.fromBytes(png)]).use_markdown(False)
 
     async def _send(self, target: str, png: bytes) -> bool:
+        if not any(
+            s.target == target
+            and self.studio.settings.permits_delivery(s)
+            and s.resolve(self.studio.settings.defaults).enabled
+            for s in self.studio.settings.sessions
+        ):
+            return False
+        platform = self.context.get_platform_inst(target.split(":", 1)[0])
+        if platform is None or not can_deliver(platform, target):
+            return False
         return await self.context.send_message(
-            target, MessageChain([Image.fromBytes(png)])
+            target, MessageChain([Image.fromBytes(png)]).use_markdown(False)
         )
 
     async def initialize(self) -> None:
