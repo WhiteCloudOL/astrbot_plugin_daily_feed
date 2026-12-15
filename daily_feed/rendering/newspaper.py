@@ -340,6 +340,8 @@ class NewspaperRenderer:
         self, block: _Block, x: int, y: int, extra: int, padding: int
     ) -> int:
         name, source = COLUMNS[block.key]
+        if block.key == "games" and self.game_sources:
+            source = self.game_sources
         if block.continued:
             name += "  ·  续"
         tint = {
@@ -421,7 +423,18 @@ class NewspaperRenderer:
             A single image with every selected section.
         """
         blocks = []
+        self.game_sources = ""
         for section in sections:
+            if section.key == "games":
+                sources = dict.fromkeys(
+                    "游民星空"
+                    if "gamersky.com/" in item.article_url
+                    else "17173"
+                    if "17173.com/" in item.article_url
+                    else "GameHOT 二游区"
+                    for item in section.items
+                )
+                self.game_sources = " / ".join(sources)
             rows = []
             for item in section.items:
                 if item.weather:

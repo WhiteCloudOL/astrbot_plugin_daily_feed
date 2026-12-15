@@ -1437,3 +1437,80 @@ header .actions {
   background: var(--soft);
   color: var(--brand);
 }
+
+feed-game-scope {
+  display: block;
+}
+feed-game-scope > .row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+feed-game-scope h3 {
+  margin: 0;
+}
+.game-mode {
+  background: var(--bg);
+  padding: 4px;
+  border-radius: 12px;
+}
+.game-mode button {
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 14px;
+}
+.game-mode button[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--brand);
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+.game-filter input {
+  width: 100%;
+  font-size: 14px;
+}
+.game-tools {
+  gap: 12px;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 3px 0 8px;
+}
+.game-tools span {
+  margin-right: auto;
+}
+.game-list {
+  max-height: min(300px, 35vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-right: 4px;
+}
+.game-list h4 {
+  color: var(--muted);
+  margin: 4px 0 8px;
+  font-size: 13px;
+}
+.game-list section + section {
+  margin-top: 16px;
+}
+.game-list .chips button {
+  flex: 0 0 auto;
+  font-size: 14px;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.game-list .chips button::before {
+  content: "＋ ";
+  color: var(--muted);
+}
+.game-list .chips button[aria-pressed="true"]::before {
+  content: "✓ ";
+  color: var(--brand);
+  font-weight: 700;
+}
+.game-list .no-match {
+  padding: 12px 4px;
+}
+.game-filter .pick-hint {
+  color: var(--orange);
+}

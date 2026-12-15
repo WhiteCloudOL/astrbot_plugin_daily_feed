@@ -34,13 +34,6 @@ PROVINCES = {
     "AAM": "澳门特别行政区",
     "ATW": "台湾省",
 }
-GAMES = {
-    "原神": ("yuanshen", "ys", ("原神",)),
-    "崩坏：星穹铁道": ("hkstarrail", "xqtd", ("星穹铁道", "崩铁", "星铁")),
-    "绝区零": ("zonezero", "juequling", ("绝区零",)),
-    "崩坏3": ("beng-huai-3-p", "", ("崩坏3", "崩坏三")),
-    "鸣潮": ("wutheringwaves", "mingchao", ("鸣潮",)),
-}
 COLUMNS = {
     "weather": ("本地天气", "中央气象台"),
     "news": ("今日要闻", "中国新闻网"),
@@ -50,7 +43,7 @@ COLUMNS = {
     "dev": ("开发者社区", "掘金"),
     "steam": ("Steam 特惠", "Steam 国区"),
     "epic": ("Epic 喜加一", "Epic 国区"),
-    "games": ("二游资讯", "游民星空 / 17173"),
+    "games": ("二游资讯", "GameHOT 二游区"),
     "finance": ("财经速读", "中国新闻网"),
     "sports": ("体育动态", "中国新闻网"),
     "bili": ("B 站热门", "哔哩哔哩"),

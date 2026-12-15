@@ -1,4 +1,4 @@
-"""Dated game coverage from GamerSky and 17173 editorial channels."""
+"""Combine the unfiltered ACG channel and optional game-specific sources."""
 
 import asyncio
 import re
@@ -7,15 +7,16 @@ from datetime import datetime, timedelta
 
 import httpx
 
-from ..catalog import GAMES
+from ..game_catalog import GAMES
 from ..models import CST, FeedItem, normalize_title
 from ..profiles import ColumnOptions
 from .client import FeedClient
+from .gamehot import channel_news
 
 SKIP = re.compile(
     "公告|停服维护|更新维护|维护通知|更新说明|修复说明|活动说明|活动速递|祈愿|限时频段|"
     "开服时间|版本内容一览|停机更新|渠道服|账号交易|帐号交易|买号|卖号|代充|兑换码|"
-    "礼包码|充值平台|抽奖|领奖|生日快乐|性感|美腿|黑丝|白丝|福利图|爆衣"
+    "礼包码|充值平台|抽奖|领奖|生日快乐|性感|美腿|裸足|黑丝|白丝|福利图|爆衣"
 )
 NEWS_LINK = re.compile(
     r'class="tag-news"[^>]*>\s*新闻\s*</span>\s*'
@@ -27,6 +28,16 @@ SKY_LINK = re.compile(
     r'(.{1,550}?)</a>\s*(?:</div>\s*)?<(?:div|span) class="time">(\d{4}-\d\d-\d\d)<',
     re.S,
 )
+
+
+def _mentions(title: str, name: str) -> bool:
+    text = re.sub(r"[\W_]+", "", title.casefold())
+    if name == "明日方舟":
+        text = text.replace("明日方舟终末地", "")
+    return any(
+        re.sub(r"[\W_]+", "", alias.casefold()) in text
+        for alias in (name, *GAMES[name].aliases)
+    )
 
 
 def parse_game_news(
@@ -48,7 +59,6 @@ def parse_game_news(
     sky = site == "游民星空"
     if ("最近更新" if sky else "news-list") not in page:
         raise ValueError("Unrecognized game news page")
-    aliases = GAMES[game][2]
     entries = []
     for a, b, c in (SKY_LINK if sky else NEWS_LINK).findall(page):
         try:
@@ -63,7 +73,7 @@ def parse_game_news(
             else:
                 stamp = datetime.strptime(a + b[:6], "%m%d%Y%H%M%S").replace(tzinfo=CST)
                 title = normalize_title(c)
-                if not any(name in title for name in aliases) or not timedelta(
+                if not _mentions(title, game) or not timedelta(
                     0
                 ) <= now - stamp < timedelta(days=days):
                     continue
@@ -83,37 +93,68 @@ def parse_game_news(
 
 
 async def game_news(
-    client: FeedClient, games: list[str], now: datetime, options: ColumnOptions
+    client: FeedClient,
+    games: list[str],
+    now: datetime,
+    options: ColumnOptions,
+    limit: int,
 ) -> list[FeedItem]:
     """Interleave each game's newest coverage, tolerating missing sources.
 
     Args:
         client: Shared feed client.
-        games: Enabled games.
+        games: Optional filter. An empty list selects the full ACG channel.
         now: Report timestamp.
         options: Time filter for this section.
+        limit: Resolved maximum number of visible stories.
 
     Returns:
         Unique headlines, giving each selected game a turn.
     """
 
+    # The default path never enumerates specific games, including for fallback.
+    if not games:
+        count = None if options.include or options.exclude else limit
+        entries = await channel_news(client, now, options.days, count)
+        return [item for _, item in entries if not SKIP.search(item.title)]
+
+    slots = asyncio.Semaphore(5)
+
     async def load(game, site, url):
-        return parse_game_news(await client.fetch(url), game, site, now, options.days)
+        async with slots:
+            raw = await client.fetch(url)
+        return parse_game_news(raw, game, site, now, options.days)
 
     requests = []
     for name in games:
-        sky, channel, _ = GAMES[name]
-        requests.append(
-            (name, load(name, "游民星空", f"https://www.gamersky.com/z/{sky}/news/"))
-        )
-        if channel:
+        game = GAMES[name]
+        if game.sky:
             requests.append(
-                (name, load(name, "17173", f"https://news.17173.com/z/{channel}/"))
+                (
+                    name,
+                    load(
+                        name, "游民星空", f"https://www.gamersky.com/z/{game.sky}/news/"
+                    ),
+                )
             )
-    results = await asyncio.gather(
-        *(job for _, job in requests), return_exceptions=True
+        if game.channel:
+            requests.append(
+                (name, load(name, "17173", f"https://news.17173.com/z/{game.channel}/"))
+            )
+    general, *results = await asyncio.gather(
+        channel_news(client, now, options.days, None),
+        *(job for _, job in requests),
+        return_exceptions=True,
     )
     by_game = {}
+    if isinstance(general, list):
+        for name in games:
+            by_game[name] = [
+                (stamp, item)
+                for stamp, item in general
+                if not SKIP.search(item.title)
+                and _mentions(item.title + " " + item.detail, name)
+            ]
     for (name, _), batch in zip(requests, results, strict=True):
         if isinstance(batch, list):
             by_game.setdefault(name, []).extend(batch)
@@ -151,7 +192,7 @@ async def enrich_game_news(
     async def enrich(index, item):
         try:
             async with slots:
-                raw = await client.fetch(item.article_url, ttl=1800)
+                raw = await client.fetch(item.article_url)
             page = raw.decode("utf8", errors="replace")
             description = re.search(r'<meta name="description" content="([^"]+)"', page)
             cover = re.search(

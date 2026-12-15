@@ -109,3 +109,24 @@ def test_delivery_lists_filter_schedules_without_blocking_chat(
     scheduler = DeliveryScheduler(tmp_path / "state.json", Builder(), send)
     asyncio.run(scheduler.dispatch(prefs, datetime(2026, 1, 2, 8, tzinfo=CST)))
     assert delivered == expected
+
+
+def test_legacy_default_games_expand_once_without_overwriting_explicit_scopes():
+    old = ["原神", "崩坏：星穹铁道", "绝区零"]
+    chat = "bot:GroupMessage:21"
+    settings = Settings.model_validate(
+        {
+            "defaults": {"games": old},
+            "sessions": [{"target": chat, "overrides": {"games": old}}],
+        }
+    )
+    assert settings.defaults.games == []
+    assert settings.for_target(chat).games == old
+    assert Settings.model_validate(
+        {"defaults": {"games": ["鸣潮"]}}
+    ).defaults.games == ["鸣潮"]
+    settings.defaults.games = old
+    settings.sessions[0].overrides["games"] = []
+    saved = Settings.model_validate_json(settings.model_dump_json())
+    assert saved.defaults.games == old
+    assert saved.for_target(chat).games == []

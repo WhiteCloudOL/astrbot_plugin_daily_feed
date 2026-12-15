@@ -1,5 +1,6 @@
 import { esc, chip, check } from "./components.js";
 import { icon } from "./icons.js";
+import "./game-scope.js";
 
 export function editColumn(key, catalog, profile, save) {
   const modal = document.querySelector("#column-settings");
@@ -7,7 +8,6 @@ export function editColumn(key, catalog, profile, save) {
     ...catalog.initialOptions,
     ...profile.options[key],
   });
-  const games = [...profile.games];
   const { others = [], ...primary } = profile.location;
   const stations = [primary, ...others];
   let location = { ...primary };
@@ -41,9 +41,7 @@ export function editColumn(key, catalog, profile, save) {
     );
   } else {
     if (key === "games") {
-      sections.push(
-        group("关注的二游", choices("games", catalog.games, games)),
-      );
+      sections.push('<feed-game-scope class="group"></feed-game-scope>');
       sections.push(
         group(
           "资讯时间范围",
@@ -185,8 +183,8 @@ export function editColumn(key, catalog, profile, save) {
       steam: "折扣价与截止时间",
       epic: "限免状态与时间",
       bili: "分区与播放量",
+      games: "媒体与日期",
       anime: "开播时间与集数",
-      games: "游戏、来源与日期",
       news: "发布时间",
       sports: "发布时间",
       finance: "发布时间",
@@ -196,7 +194,9 @@ export function editColumn(key, catalog, profile, save) {
         "展示内容",
         (key === "anime" ? "" : flag("detail", details[key] ?? "内容摘要")) +
           flag("show_note", notes[key] ?? "来源与时间") +
-          (hasImages ? flag("covers", "封面") : ""),
+          (hasImages
+            ? flag("covers", key === "games" ? "专区封面" : "封面")
+            : ""),
       ),
     );
   }
@@ -206,6 +206,8 @@ export function editColumn(key, catalog, profile, save) {
  <input aria-label="排除关键词" placeholder="排除，例如 爆料 传闻" maxlength="120" data-text="exclude" value="${esc(draft.exclude)}"></div>`);
   modal.innerHTML = `<div class="row"><div class="brand">${icon(key)}<h2>${esc(catalog.columns[key][0])}设置</h2></div><button class="link" data-reset>恢复默认</button></div>
  ${sections.join("")}<p role="alert"></p><div class="actions modal-actions"><button data-cancel>取消</button><button data-apply class="primary">应用设置</button></div>`;
+  const scope = modal.querySelector("feed-game-scope");
+  scope?.configure(catalog.gameGroups, profile.games);
   const alert = modal.querySelector("[role=alert]");
   modal.onchange = (e) => {
     if (e.target.matches("feed-limit")) draft.limit = e.target.value;
@@ -222,7 +224,7 @@ export function editColumn(key, catalog, profile, save) {
       if ("apply" in d && !stations.length)
         return (alert.textContent = "请至少添加一个城市。");
       modal.close();
-      return save("reset" in d ? null : draft, games, {
+      return save("reset" in d ? null : draft, scope?.value ?? profile.games, {
         ...stations[0],
         others: stations.slice(1),
       });
@@ -239,7 +241,7 @@ export function editColumn(key, catalog, profile, save) {
         .querySelectorAll("button")
         .forEach((el) => el.setAttribute("aria-pressed", el === b));
     } else if (d.list) {
-      const list = d.list === "games" ? games : draft.families;
+      const list = draft.families;
       if (list.length === 1 && list.includes(d.name))
         return (alert.textContent = "请至少保留一个选项。");
       if (list.includes(d.name)) list.splice(list.indexOf(d.name), 1);

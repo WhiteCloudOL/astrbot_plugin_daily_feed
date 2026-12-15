@@ -96,8 +96,14 @@ function modulePanel(profile) {
     keys
       .map((key, i) => {
         const [name, source] = catalog.columns[key];
+        const subtitle =
+          key !== "games"
+            ? source
+            : profile.games.length
+              ? `已关注 ${profile.games.length} 款游戏`
+              : "全部二游 · GameHOT";
         const on = enabled.includes(key);
-        return `<div class="feed">${icon(key)}<div class="body"><strong>${escape(name)}</strong><div class="source">${escape(source)}</div></div>
+        return `<div class="feed">${icon(key)}<div class="body"><strong>${escape(name)}</strong><div class="source">${escape(subtitle)}</div></div>
       ${
         on
           ? `<div class="reorder"><button data-move="${i}" data-step="-1" aria-label="上移${name}" ${i === 0 ? "disabled" : ""}>↑</button>
@@ -315,7 +321,7 @@ panel.onclick = (event) => {
           else
             target[k] =
               k === "games"
-                ? catalog.games.slice(0, 3)
+                ? []
                 : { province: "ABJ", city: "北京", others: [] };
         } else if (JSON.stringify(p[k]) !== JSON.stringify(val))
           target[k] = val;

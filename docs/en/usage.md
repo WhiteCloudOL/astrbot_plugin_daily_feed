@@ -14,7 +14,7 @@ Use **日报编辑** to edit an edition. The separate **推送名单** page mana
 
 ## Edit the report
 
-Use **信息栏目** to toggle and reorder 13 sections. The seven enabled by default cover weather, headlines, AIHOT, phones and PC hardware, Steam, Epic and game news from GamerSky and 17173. The other six cover technology, developers, finance, sports, popular Bilibili videos and anime. Send `/日报` or `/dai` to receive one landscape JPG.
+Use **信息栏目** to toggle and reorder 13 sections. The seven enabled by default cover weather, headlines, AIHOT, phones and PC hardware, Steam, Epic and anime game news. The other six cover technology, developers, finance, sports, popular Bilibili videos and anime. Send `/日报` or `/dai` to receive one landscape JPG.
 
 ![Section switches and preview](../images/studio.png)
 
@@ -23,6 +23,12 @@ Under **信息栏目**, use the gear beside **本地天气** to manage cities an
 [Example forecast for three cities](../images/weather.jpg)
 
 ![Multiple cities](../images/weather-dialog.png)
+
+Under **二游资讯**, **全部二游** reads the [GameHOT ACG channel](https://gamehot.org/all?zone=acg) directly. It includes new titles outside the picker, skips official notices and falls back to the site's anime-game tag. Time, keyword and item limits still apply. **指定游戏** enables an optional filter with 64 titles in four groups. Search by name or alias and use **只看已选** to check the selection. The filter also consults GamerSky and 17173 sections where available. Covers depend on these sections. Some games have no recent coverage.
+
+The legacy global list of 原神, 崩坏：星穹铁道 and 绝区零 in that exact order migrates to the whole channel. Other lists and explicit session overrides are preserved. You can select those three titles again after upgrading.
+
+[Game picker](../images/game-scope.png) · [Full channel sample](../images/games.jpg)
 
 The other gears control entry counts, summaries, source labels, time, pricing, video statistics, keywords and source-specific filters. Separate keywords with spaces or commas. Any included term matches and exclusions take priority. Select AIHOT highlights, product categories, price and discount limits, upcoming giveaways or a minimum video view count. Hardware, game and video sections can show thumbnails. **版式与样式** offers **晴空日出** (light) and **暮色深蓝** (night). Under **每栏最多展示**, drag the slider or use the arrow keys to set a shared cap of 1–20 items per section. New installations default to six items. Updates keep saved limits. Use a section’s own slider to override this cap. Click **跟随统一设置** to use the shared value again.
 
@@ -52,7 +58,7 @@ Under **定时推送**, toggle **自动发送** and choose weekdays and times in
 
 <img src="../images/mobile.png" width="330" alt="Schedule editor">
 
-**编辑会话 → 移除会话** removes the session after saving. Its manual queries then use the default profile. Network timeout, cache lifetime and scheduler polling interval are in AstrBot's plugin configuration. Back up the private settings in `data/plugin_data/astrbot_plugin_daily_feed/`.
+**编辑会话 → 移除会话** removes the session after saving. Its manual queries then use the default profile. AstrBot plugin settings control request timeout (5–120 seconds, default 30), source cache lifetime (60–21600 seconds, default 3600) and scheduler polling. Updates preserve saved values. Back up the private settings in `data/plugin_data/astrbot_plugin_daily_feed/`.
 
 Version 2.0 destinations migrate to the allowlist with their schedule switches unchanged. The original six default sections gain the hardware section. Reload the plugin and refresh the page after updating.
 

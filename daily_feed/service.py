@@ -49,9 +49,7 @@ class FeedService:
         """
         if province not in PROVINCES:
             raise ValueError("Unknown province")
-        stations = json.loads(
-            await self.client.fetch(f"{NMC}/province/{province}", 3600)
-        )
+        stations = json.loads(await self.client.fetch(f"{NMC}/province/{province}"))
         cities = {
             s["city"]: s["code"]
             for s in stations
@@ -116,11 +114,13 @@ class FeedService:
 
     async def _section(self, key: str, profile: Profile, now: datetime) -> FeedSection:
         if key == "games":
+            options = profile.options.get(key, ColumnOptions())
             items = await game_news(
                 self.client,
                 profile.games,
                 now,
-                profile.options.get(key, ColumnOptions()),
+                options,
+                options.limit or profile.limit,
             )
         elif key in RSS:
             items = await self._merge_streams(key, profile, now)

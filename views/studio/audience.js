@@ -61,7 +61,7 @@ export function audiencePanel(settings, platforms) {
       : "勾选的会话将被排除，其余已添加会话可接收推送。") +
     "两份名单独立保存，对手动和定时推送生效。";
   document
-    .querySelectorAll("[data-mode]")
+    .querySelectorAll("#audience [data-mode]")
     .forEach((b) =>
       b.setAttribute("aria-pressed", b.dataset.mode === settings.delivery_mode),
     );

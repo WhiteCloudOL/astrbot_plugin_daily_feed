@@ -29,8 +29,8 @@ class DailyFeedPlugin(Star):
         root = Path(StarTools.get_data_dir(PLUGIN_NAME))
         self.interval = max(15, min(120, int(config.get("scheduler_interval", 30))))
         self.client = FeedClient(
-            max(3, min(30, int(config.get("request_timeout", 10)))),
-            max(60, min(1800, int(config.get("cache_ttl", 300)))),
+            max(5, min(120, int(config.get("request_timeout", 30)))),
+            max(60, min(21600, int(config.get("cache_ttl", 3600)))),
         )
         self.reports = ReportBuilder(FeedService(self.client))
         self.studio = StudioController(

@@ -12,7 +12,8 @@ from astrbot.api.star import Context
 from astrbot.api.web import error_response, json_response, request
 from pydantic import ValidationError
 
-from .catalog import COLUMNS, GAMES, PROVINCES
+from .catalog import COLUMNS, PROVINCES
+from .game_catalog import GAME_GROUPS
 from .platforms import QQ_PLATFORMS, can_deliver, validate_destination
 from .profiles import MAX_ITEMS, ColumnOptions, Profile, Settings
 from .report import ReportBuilder
@@ -101,7 +102,10 @@ class StudioController:
                 "columns": COLUMNS,
                 "maxItems": MAX_ITEMS,
                 "initialOptions": ColumnOptions().model_dump(),
-                "games": list(GAMES),
+                "gameGroups": {
+                    group: {title: game.aliases for title, game in entries.items()}
+                    for group, entries in GAME_GROUPS.items()
+                },
                 "provinces": PROVINCES,
             },
             headers={"Cache-Control": "no-store"},

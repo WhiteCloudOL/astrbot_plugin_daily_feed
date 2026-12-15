@@ -8,6 +8,7 @@ from PIL import Image, ImageSequence
 
 from daily_feed.models import CST
 from daily_feed.profiles import Profile
+from daily_feed.providers.gamehot import ACG_URL, TAG_URL
 from daily_feed.providers.games import parse_game_news
 from daily_feed.providers.press import parse_articles
 from daily_feed.providers.stores import parse_epic, parse_steam
@@ -154,3 +155,35 @@ def test_game_headlines_exclude_notices_unrelated_games_and_stale_articles():
     )
     results = parse_game_news(page.encode(), "原神", "17173", NOW, 3)
     assert [item.title for _, item in results] == ["原神音乐会幕后访谈"]
+
+
+def test_default_game_feed_includes_unlisted_games_but_never_official_notices():
+    class Channel:
+        async def fetch(self, url):
+            if url == ACG_URL:
+                raise TimeoutError
+            if url != TAG_URL:
+                raise ValueError("Unexpected source")
+            articles = [
+                ("2026-01-01T16:01:00Z", "游戏媒体", "《未收录新游》制作人访谈"),
+                ("2026-01-01T16:02:00Z", "某游戏 TapTap官方公告", "版本即将上线"),
+                ("2026-01-01T16:03:00Z", "游戏媒体", "手游停服维护公告"),
+                ("2026-01-01T16:06:00Z", "游戏媒体", "未来的消息"),
+                ("2025-12-01T16:01:00Z", "游戏媒体", "过期报道"),
+            ]
+            return (
+                f'<link rel="canonical" href="{TAG_URL}"/>'
+                + "".join(
+                    f'<time dateTime="{stamp}"></time><article><header><span>{source}</span></header>'
+                    f'<h3><a href="/items/xyz">{title}</a></h3><p>访谈摘要</p></article>'
+                    for stamp, source, title in articles
+                )
+            ).encode()
+
+    result = asyncio.run(
+        FeedService(Channel()).collect(Profile(modules=["games"]), NOW)
+    )[0]
+    assert not result.failed and len(result.items) == 1
+    item = result.items[0]
+    assert item.title == "《未收录新游》制作人访谈"
+    assert item.detail == "访谈摘要" and item.note == "游戏媒体  ·  01/02 00:01"

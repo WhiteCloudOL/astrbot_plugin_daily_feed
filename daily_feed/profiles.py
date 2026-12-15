@@ -5,7 +5,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .catalog import COLUMNS, GAMES, PROVINCES
+from .catalog import COLUMNS, PROVINCES
+from .game_catalog import GAMES
 
 MAX_ITEMS = 20
 
@@ -132,9 +133,7 @@ class Profile(BaseModel):
             raise ValueError("未知栏目。")
         return value
 
-    games: list[str] = Field(
-        default_factory=lambda: list(GAMES)[:3], min_length=1, max_length=len(GAMES)
-    )
+    games: list[str] = Field(default_factory=list, max_length=len(GAMES))
     limit: int = Field(default=6, ge=1, le=MAX_ITEMS)
     theme: Literal["dawn", "night"] = "dawn"
     enabled: bool = False
@@ -183,9 +182,25 @@ class Settings(BaseModel):
     """Configuration stored in StarTools' private plugin data directory."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
+    schema_version: Literal[2] = 2
     delivery_mode: Literal["whitelist", "blacklist"] = "whitelist"
     defaults: Profile = Field(default_factory=Profile)
     sessions: list[Session] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade_game_scope(cls, data):
+        # Historical defaults were always serialized. Explicit session overrides
+        # and later choices of these same three games must survive a reload.
+        if isinstance(data, dict) and "schema_version" not in data:
+            defaults = data.get("defaults")
+            if isinstance(defaults, dict) and defaults.get("games") == [
+                "原神",
+                "崩坏：星穹铁道",
+                "绝区零",
+            ]:
+                return {**data, "defaults": {**defaults, "games": []}}
+        return data
 
     @model_validator(mode="after")
     def _check_sessions(self) -> Self:
