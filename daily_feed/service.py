@@ -7,11 +7,12 @@ import re
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from .catalog import GAMES, PROVINCES
+from .catalog import PROVINCES
 from .models import FeedItem, FeedSection
-from .profiles import MAX_ITEMS, ColumnOptions, Profile, Station
+from .profiles import ColumnOptions, Profile, Station
 from .providers.client import FeedClient
-from .providers.entertainment import parse_announcements, parse_popular, parse_timeline
+from .providers.entertainment import parse_popular, parse_timeline
+from .providers.games import enrich_game_news, game_news
 from .providers.press import (
     AIHOT,
     RSS,
@@ -66,29 +67,17 @@ class FeedService:
         raw = await self.client.fetch(url)
         if url == AIHOT:
             return parse_aihot(raw, now)
-        if key in RSS:
-            return parse_articles(raw, key, now)
-        return parse_announcements(json.loads(raw), key, now)
+        return parse_articles(raw, key, now)
 
     async def _merge_streams(
         self, key: str, profile: Profile, now: datetime
     ) -> list[FeedItem]:
         options = profile.options.get(key, ColumnOptions())
-        streams = (
-            [
-                (key, url)
-                for url in RSS[key]
-                if not (key == "ai" and options.selected and url == AIHOT)
-            ]
-            if key in RSS
-            else [
-                (
-                    name,
-                    f"https://bbs-api.miyoushe.com/post/api/getNewsList?gids={GAMES[name]}&type=1&page_size={MAX_ITEMS}",
-                )
-                for name in profile.games
-            ]
-        )
+        streams = [
+            (key, url)
+            for url in RSS[key]
+            if not (key == "ai" and options.selected and url == AIHOT)
+        ]
         batches = await asyncio.gather(
             *(self._read_stream(name, url, now) for name, url in streams),
             return_exceptions=True,
@@ -96,16 +85,6 @@ class FeedService:
         good = [batch for batch in batches if isinstance(batch, list)]
         if not good:
             raise ValueError("No available feeds")
-        if key == "games":
-            # Give each followed game one headline before showing second entries.
-            ranked = [
-                (rank, stamp, item)
-                for batch in good
-                for rank, (stamp, item) in enumerate(batch)
-                if now - stamp < timedelta(days=options.days)
-            ]
-            ranked.sort(key=lambda row: (row[0], -row[1].timestamp()))
-            return [item for _, _, item in ranked]
         entries = [row for batch in good for row in batch]
         entries = [
             row for row in entries if now - row[0] < timedelta(hours=options.hours)
@@ -128,18 +107,29 @@ class FeedService:
             ]
         return [item for _, item in entries]
 
-    async def _station(self, loc: Station, now: datetime) -> FeedItem:
+    async def _station(
+        self, loc: Station, now: datetime, options: ColumnOptions
+    ) -> FeedItem:
         code = (await self.cities(loc.province))[loc.city]
         data = json.loads(await self.client.fetch(f"{NMC}/weather?stationid={code}"))
-        return parse_weather(data["data"], loc.city, now)[0]
+        return parse_weather(data["data"], loc.city, now, options)[0]
 
     async def _section(self, key: str, profile: Profile, now: datetime) -> FeedSection:
-        if key in RSS or key == "games":
+        if key == "games":
+            items = await game_news(
+                self.client,
+                profile.games,
+                now,
+                profile.options.get(key, ColumnOptions()),
+            )
+        elif key in RSS:
             items = await self._merge_streams(key, profile, now)
         elif key == "weather":
+            options = profile.options.get(key, ColumnOptions())
             stations = [profile.location, *profile.location.others]
             reports = await asyncio.gather(
-                *(self._station(loc, now) for loc in stations), return_exceptions=True
+                *(self._station(loc, now, options) for loc in stations),
+                return_exceptions=True,
             )
             items = [
                 item
@@ -188,8 +178,6 @@ class FeedService:
                 continue
             options = profile.options.get(key, ColumnOptions())
             if key == "weather":
-                if not options.detail:
-                    batch.items = [replace(i, detail="") for i in batch.items]
                 result.append(batch)
                 continue
             include = (
@@ -205,14 +193,20 @@ class FeedService:
                     word in text for word in exclude
                 ):
                     continue
-                if not options.detail:
-                    item = replace(item, detail="")
+                if not options.detail or not options.show_note:
+                    item = replace(
+                        item,
+                        detail=item.detail if options.detail else "",
+                        note=item.note if options.show_note else "",
+                    )
                 identity = (("press" if key in RSS else key), item.title)
                 if item.title and identity not in seen:
                     unique.append(item)
                     seen.add(identity)
                 if len(unique) >= (options.limit or profile.limit):
                     break
+            if key == "games" and unique:
+                await enrich_game_news(self.client, unique, options)
             result.append(
                 FeedSection(
                     key,
@@ -223,7 +217,7 @@ class FeedService:
                             if key in profile.options
                             else {
                                 "epic": "国区暂无限免或预告",
-                                "games": "近两周暂无新公告",
+                                "games": "近两周暂无二游资讯",
                                 "anime": "今天暂无排播",
                             }.get(key, "暂无新内容")
                         )

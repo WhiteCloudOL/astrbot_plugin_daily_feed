@@ -1,4 +1,4 @@
-import { esc, avatar, chip, check } from "./components.js";
+import { esc, avatar, check } from "./components.js";
 
 const $ = (s) => document.querySelector(s);
 const bridge = window.AstrBotPluginView;
@@ -9,41 +9,113 @@ export function allowed(settings, item) {
     : !item.blocklisted;
 }
 export function display(item, platforms) {
-  const [bot, kind, id] = item.target.split(":");
+  const [bot, kind, ...parts] = item.target.split(":");
+  const id = parts.join(":");
   if (platforms[bot] === "AIOCQHTTP" && kind === "GroupMessage") {
     const group = id.split("_").at(-1);
     const name =
       names.get(bot + ":GroupMessage:" + group) || item.label || "群聊";
     return [`${name}(${group})`, group];
   }
-  return [item.label || item.target, null];
+  const short = id.length > 18 ? id.slice(0, 6) + "…" + id.slice(-6) : id;
+  const type =
+    kind === "FriendMessage"
+      ? "私聊"
+      : kind === "GroupMessage"
+        ? "群聊"
+        : "会话";
+  return [item.label || `${type} · ${short}`, null];
 }
-function recipient(s, platforms) {
+function recipient(s, platforms, showBot = true) {
   const [name, id] = display(s, platforms);
-  const [bot] = s.target.split(":");
-  return `${avatar(name, id)}<div class="body"><strong>${esc(name)}</strong><p>${esc(id ? bot : s.label ? s.target : platforms[bot] || bot)}</p></div>`;
+  const [bot, kind, ...parts] = s.target.split(":");
+  const address = parts.join(":");
+  const short =
+    address.length > 18
+      ? address.slice(0, 6) + "…" + address.slice(-6)
+      : address;
+  const detail = showBot
+    ? bot
+    : id
+      ? s.label && !name.startsWith(s.label + "(")
+        ? s.label
+        : "群聊"
+      : s.label
+        ? short
+        : kind === "FriendMessage"
+          ? "私聊"
+          : "会话";
+  return `${avatar(name, id)}<div class="body" title="${esc(s.target)}"><strong>${esc(name)}</strong><p>${esc(detail)}</p></div>`;
 }
 
 export function audiencePanel(settings, platforms) {
   const white = settings.delivery_mode === "whitelist";
+  const query = $("#filter").value.trim().toLowerCase();
   const members = settings.sessions.filter((s) => allowed(settings, s));
   const enabled = members.filter(
     (s) => s.overrides.enabled ?? settings.defaults.enabled,
   );
-  return `<div class="group"><div class="row"><h3>推送名单 · 全局</h3><button class="link" data-add>＋ 添加会话</button></div>
- <div class="chips">${chip('data-mode="whitelist"', "白名单", white)}${chip('data-mode="blacklist"', "黑名单", !white)}</div>
- <p>${white ? "仅勾选的会话允许推送。空名单不会推送。" : "勾选的会话禁止推送，其余已添加会话允许推送。"}两份名单独立保存，仅影响主动推送。</p></div>
- <div class="row list-summary"><strong>允许 ${members.length} 个 · 定时开启 ${enabled.length} 个</strong><button class="link" data-batch="${settings.sessions.some((s) => !s[white ? "allowlisted" : "blocklisted"]) ? "all" : "none"}">${settings.sessions.some((s) => !s[white ? "allowlisted" : "blocklisted"]) ? "全选" : "清空"}</button></div>
- ${
-   settings.sessions
-     .map((s, i) => {
-       const ok = allowed(settings, s);
-       return `<div class="feed destination">${check(`data-member="${i}" aria-label="${esc(display(s, platforms)[0])}"`, "", white ? ok : !ok)}${recipient(s, platforms)}
- <span class="badge ${ok ? "active" : ""}">${!ok ? "已排除" : (s.overrides.enabled ?? settings.defaults.enabled) ? "定时开启" : "仅手动"}</span><button class="link" data-configure="${i}">设置</button></div>`;
-     })
-     .join("") || "<p>请添加会话，可从群列表选择或粘贴 /sid。</p>"
- }
- <button type="button" class="primary wide" data-dispatch>手动推送</button>`;
+  $("#policy-tip").textContent =
+    (white
+      ? "仅勾选的会话可接收推送。"
+      : "勾选的会话将被排除，其余已添加会话可接收推送。") +
+    "两份名单独立保存，对手动和定时推送生效。";
+  document
+    .querySelectorAll("[data-mode]")
+    .forEach((b) =>
+      b.setAttribute("aria-pressed", b.dataset.mode === settings.delivery_mode),
+    );
+  const visible = [];
+  const rows = settings.sessions
+    .map((s, i) => {
+      const bot = s.target.split(":")[0];
+      const [name] = display(s, platforms);
+      if (
+        query &&
+        ![name, s.label, s.target, platforms[bot]]
+          .join(" ")
+          .toLowerCase()
+          .includes(query)
+      )
+        return "";
+      const ok = allowed(settings, s);
+      const scheduled = s.overrides.enabled ?? settings.defaults.enabled;
+      visible.push(i);
+      return `<div class="recipient-row">
+      ${check(`data-member="${i}" aria-label="${white ? "允许" : "排除"} ${esc(name)}"`, "", white ? ok : !ok)}
+      <div class="identity">${recipient(s, platforms, false)}</div>
+      <div class="platform"><strong>${esc(platforms[bot] || "其他平台")}</strong><p>${esc(bot)}</p></div>
+      <button type="button" class="schedule-switch" role="switch" data-schedule="${i}"
+        aria-label="${esc(name)} 定时推送" aria-checked="${ok && scheduled}"
+        ${ok ? "" : 'disabled title="会话已被名单排除，定时设置已保留"'}><span>${!ok ? "已排除" : scheduled ? "已开启" : "已关闭"}</span></button>
+      <div class="actions">
+        <button class="link" data-edit="${i}">编辑会话</button>
+        <button data-configure="${i}">日报设置</button>
+      </div>
+    </div>`;
+    })
+    .join("");
+  $("#totals").textContent =
+    `${query ? "匹配 " + visible.length + " 个 · " : ""}共 ${settings.sessions.length} 个 · 允许 ${members.length} 个 · 定时开启 ${enabled.length} 个`;
+  $("#recipients").innerHTML =
+    rows ||
+    `<div class="empty">${query ? "没有匹配的会话，请尝试其他名称或编号。" : "还没有会话。点击「添加会话」选择群聊或私聊。"}</div>`;
+  const checked = visible.filter(
+    (i) => white === allowed(settings, settings.sessions[i]),
+  ).length;
+  const all = checked === visible.length;
+  $("#batch").innerHTML = check(
+    'data-batch aria-label="全选当前显示的会话"',
+    "",
+    all && visible.length > 0,
+  );
+  const batch = $("#batch button");
+  batch.disabled = !visible.length;
+  if (checked && !all) {
+    batch.setAttribute("aria-checked", "mixed");
+    batch.firstElementChild.textContent = "−";
+  }
+  return visible;
 }
 
 async function contacts(bot, kind) {
@@ -75,18 +147,11 @@ export async function loadGroupNames(settings, platforms, refresh) {
 export function directory(settings, platforms, item) {
   const root = $("#directory");
   const white = settings.delivery_mode === "whitelist";
-  const key = white ? "allowlisted" : "blocklisted";
-  const initial = item ? item[key] : white;
-  const membership = $("#membership");
-  const paint = (v) =>
-    (membership.innerHTML = check(
-      'id="join"',
-      white ? "加入白名单，允许推送" : "加入黑名单，禁止推送",
-      v,
-    ));
-  paint(initial);
-  membership.onclick = () =>
-    paint($("#join").getAttribute("aria-checked") !== "true");
+  $("#policy-note").textContent = item
+    ? ""
+    : "保存后，此会话" +
+      (white ? "将加入白名单" : "默认允许推送") +
+      "，并沿用默认日报设置。";
   root.innerHTML = `<div class="row"><feed-picker id="bot" aria-label="机器人"></feed-picker><feed-picker id="kind" aria-label="会话类型"></feed-picker></div><div id="address"></div>`;
   const bots = Object.entries(platforms).map(([id, name]) => [
     id,
@@ -94,10 +159,7 @@ export function directory(settings, platforms, item) {
   ]);
   const bot = $("#bot"),
     kind = $("#kind");
-  bot.set(
-    [["", "粘贴完整 UMO"], ...bots],
-    item ? item.target.split(":")[0] : bots[0]?.[0] || "",
-  );
+  bot.set([["", "粘贴完整 UMO"], ...bots], item ? "" : bots[0]?.[0] || "");
   kind.set(
     [
       ["group", "群聊"],
@@ -116,12 +178,13 @@ export function directory(settings, platforms, item) {
       $("#label").value = "";
     }
     kind.hidden = !platforms[id];
+    $("#raw-address").hidden = !!platforms[id];
     address.innerHTML = "";
     if (!platforms[id]) return;
     const selected = $("#target").value;
     if (platforms[id] !== "AIOCQHTTP") {
       address.innerHTML =
-        '<input id="openid" placeholder="填写 QQ 官方 OpenID，或在下方粘贴 /sid" aria-label="OpenID"><p>QQ 官方群聊请先在群内与机器人互动。</p>';
+        '<input id="openid" placeholder="输入对应会话的 OpenID" aria-label="OpenID"><p>群聊请先与机器人互动。也可切换至「粘贴完整 UMO」使用 /sid。</p>';
       const input = $("#openid");
       if (selected.startsWith(prefix))
         input.value = selected.slice(prefix.length);
@@ -145,10 +208,12 @@ export function directory(settings, platforms, item) {
       picker.set(
         entries,
         selected,
-        entries.length ? "搜索名称或编号" : "暂无可选会话，请填写 /sid",
+        entries.length
+          ? "搜索名称或编号"
+          : "暂无可选会话，请切换至粘贴完整 UMO",
       );
     } catch {
-      picker.set([], "", "读取失败，请手动填写 /sid");
+      picker.set([], "", "读取失败，请切换至粘贴完整 UMO");
     }
   }
   bot.onchange = kind.onchange = () => load(true);

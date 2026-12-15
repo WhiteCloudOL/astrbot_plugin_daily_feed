@@ -1,0 +1,48 @@
+import asyncio
+from types import SimpleNamespace
+
+from daily_feed.cache import ByteCache
+from daily_feed.profiles import Profile
+from daily_feed.report import ReportBuilder
+
+
+def test_identical_previews_share_work_but_delivery_and_refresh_render_again():
+    class Builder(ReportBuilder):
+        renders = 0
+
+        async def build(self, profile, *, scheduled=False):
+            self.renders += 1
+            await asyncio.sleep(0)
+            return str(self.renders).encode()
+
+    async def run():
+        builder = Builder(SimpleNamespace(client=SimpleNamespace(ttl=600)))
+        profile = Profile()
+        other = Profile(enabled=True)
+        one, two = await asyncio.gather(
+            builder.preview(profile), builder.preview(other)
+        )
+        assert one[0] == two[0] == b"1"
+        assert 0 < two[1] <= one[1] <= 300
+        assert await builder.build(profile, scheduled=True) == b"2"
+        assert (await builder.preview(profile))[0] == b"1"
+        assert (await builder.preview(profile, refresh=True))[0] == b"3"
+        other.theme = "night"
+        assert (await builder.preview(other))[0] == b"4"
+        builder.previews.clear()
+
+    asyncio.run(run())
+
+
+def test_preview_eviction_accounts_for_bytes_and_expires_idle_entries():
+    async def run():
+        cache = ByteCache(3, 5)
+        cache.put("old", b"abc", 30)
+        cache.put("new", b"def", 0.01)
+        assert cache.get("old") is None
+        cache.put("large", b"abcdef", 30)
+        assert cache.get("large") is None
+        await asyncio.sleep(0.05)
+        assert not cache._items and cache._size == 0
+
+    asyncio.run(run())

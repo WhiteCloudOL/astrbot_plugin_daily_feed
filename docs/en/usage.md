@@ -2,7 +2,9 @@
 
 Install the [plugin repository](https://github.com/WhiteCloudOL/astrbot_plugin_daily_feed) on AstrBot 4.30 or newer. Open **Extensions → 朝闻日报** or open the view from the plugin details. The editor uses Chinese labels. No API keys or cookies are required.
 
-The PNG renderer uses bundled regular and bold LXGW 975 Yuan SC fonts for Chinese and English on Linux, Windows and macOS. No system font installation or font download is required. The editor uses local web subsets and falls back to browser fonts for uncommon characters in dynamic content.
+The JPG renderer uses bundled regular and bold LXGW 975 Yuan SC fonts for Chinese and English on Linux, Windows and macOS. No system font installation or font download is required. The editor uses local web subsets and falls back to browser fonts for uncommon characters in dynamic content.
+
+Use **日报编辑** to edit an edition. The separate **推送名单** page manages all recipients.
 
 ## Choose a profile
 
@@ -12,29 +14,33 @@ The PNG renderer uses bundled regular and bold LXGW 975 Yuan SC fonts for Chines
 
 ## Edit the report
 
-Use **信息栏目** to toggle and reorder 13 sections. The seven enabled by default cover weather, headlines, AIHOT, phones and PC hardware, Steam, Epic and game announcements. The other six cover technology, developers, finance, sports, popular Bilibili videos and anime. Send `/日报` or `/dai` to receive one landscape PNG.
+Use **信息栏目** to toggle and reorder 13 sections. The seven enabled by default cover weather, headlines, AIHOT, phones and PC hardware, Steam, Epic and game news from GamerSky and 17173. The other six cover technology, developers, finance, sports, popular Bilibili videos and anime. Send `/日报` or `/dai` to receive one landscape JPG.
 
 ![Section switches and preview](../images/studio.png)
 
-Select the gear on **本地天气** or open **地区与版式 → 管理城市**. Choose a province and city, then click **添加城市**. Repeat across provinces for up to six cities. Use **上移** to move a city up and **移除** to remove it. Click **应用设置** to preview, then **保存设置** to persist. Weather starts in Beijing. The general article limit does not truncate the city list.
+Under **信息栏目**, use the gear beside **本地天气** to manage cities and the gear beside **二游资讯** to choose games. Choose a province and city, then click **添加城市**. Repeat across provinces for up to six cities. Use **上移** to move a city up and **移除** to remove it. Click **应用设置** to preview, then **保存设置** to persist. Weather starts in Beijing. The general article limit does not truncate the city list. Each card shows the daily outlook and temperature range, plus a timestamped observation. Toggle symbols, forecast wind, sunrise and sunset. Under **显示实况**, select apparent temperature, humidity, wind, wind speed, precipitation and pressure. Missing fields and observations from a different day, the future or at least three hours ago are hidden.
+
+[Example forecast for three cities](../images/weather.jpg)
 
 ![Multiple cities](../images/weather-dialog.png)
 
-The other gears control entry counts, summaries, keywords and source-specific filters. Separate keywords with spaces or commas. Any included term matches and exclusions take priority. Select AIHOT highlights, product categories, price and discount limits, upcoming giveaways or a minimum video view count. Hardware, game and video sections can show thumbnails. **地区与版式** offers **晴空日出** (light) and **暮色深蓝** (night). Under **每栏最多展示**, drag the slider or use the arrow keys to set a shared cap of 1–20 items per section. New installations default to six items. Updates keep saved limits. Use a section’s own slider to override this cap. Click **跟随统一设置** to use the shared value again.
+The other gears control entry counts, summaries, source labels, time, pricing, video statistics, keywords and source-specific filters. Separate keywords with spaces or commas. Any included term matches and exclusions take priority. Select AIHOT highlights, product categories, price and discount limits, upcoming giveaways or a minimum video view count. Hardware, game and video sections can show thumbnails. **版式与样式** offers **晴空日出** (light) and **暮色深蓝** (night). Under **每栏最多展示**, drag the slider or use the arrow keys to set a shared cap of 1–20 items per section. New installations default to six items. Updates keep saved limits. Use a section’s own slider to override this cap. Click **跟随统一设置** to use the shared value again.
 
-Filtering can leave fewer items. Long sections flow into adjacent columns marked **续**. Long titles and summaries still use an ellipsis. Large editions scale down to keep a single landscape PNG. Click **放大** to inspect the image.
+Filtering can leave fewer items. Long sections flow into adjacent columns marked **续**. Long titles and summaries still use an ellipsis. Columns align at the bottom except for the last one. JPG output stays within 1.5 MiB and scales down to a maximum long edge of 2560 pixels or 3072 for six or more columns. Dense editions have smaller text. Click **放大** to inspect the image.
+
+Identical concurrent previews share one render. Previews expire after at most five minutes, limited by the source cache lifetime and midnight in China. The browser stores up to three previews and the plugin stores up to five in memory within 12 MiB. Delivery images are created separately and released after use without writing files.
 
 [Steam filters](../images/steam-settings.png) · [Shared limit](../images/layout.png)
 
 ## Manage recipients and send now
 
-Open **推送名单** next to **定时推送**. Click **添加会话** and select a bot and chat type. AIOCQHTTP supports searching groups by name or number. The browser requests group icons from QQ and falls back to initials. QQ Official accepts OpenIDs or a full `/sid` result. After a restart, interact with the bot in the group first so the adapter can recover the chat context.
+Open **推送名单** next to **日报编辑**. Search by chat, platform or ID. Select all applies only to the filtered list. Click **添加会话** and select a bot and chat type. AIOCQHTTP supports searching groups by name or number. The browser requests group icons from QQ and falls back to initials. QQ Official accepts OpenIDs or a full `/sid` result. After a restart, interact with the bot in the group first so the adapter can recover the chat context.
 
-**白名单** allows only checked destinations by default. **黑名单** excludes checked destinations from the registered sessions. The two lists are saved separately. They apply to both scheduled and manual delivery. Chat commands remain available. Click **设置** beside a chat to customize its edition.
+**白名单** allows only checked destinations by default. **黑名单** excludes checked destinations from the registered sessions. The two lists are saved separately. They apply to both scheduled and manual delivery. Chat commands remain available. The **定时推送** switch in each row controls that chat’s schedule independently of manual delivery. Excluded chats retain their schedule settings. Click **日报设置** beside a chat to customize its edition. Save to apply changes.
 
 ![Delivery lists](../images/audience.png)
 
-Save first, then click **手动推送** in the preview header or below the list. Choose recipients and confirm. Each receives its own saved edition even when scheduling is disabled. Submission to the adapter does not guarantee receipt.
+Save first, then click **手动推送** in the page header. Choose recipients and confirm. Each receives its own saved edition even when scheduling is disabled. Submission to the adapter does not guarantee receipt.
 
 [Confirm recipients](../images/push.png)
 
@@ -44,7 +50,7 @@ Under **定时推送**, toggle **自动发送** and choose weekdays and times in
 
 <img src="../images/mobile.png" width="330" alt="Schedule editor">
 
-**编辑 → 移除会话** removes the session after saving. Its manual queries then use the default profile. Network timeout, cache lifetime and scheduler polling interval are in AstrBot's plugin configuration. Back up the private settings in `data/plugin_data/astrbot_plugin_daily_feed/`.
+**编辑会话 → 移除会话** removes the session after saving. Its manual queries then use the default profile. Network timeout, cache lifetime and scheduler polling interval are in AstrBot's plugin configuration. Back up the private settings in `data/plugin_data/astrbot_plugin_daily_feed/`.
 
 Version 2.0 destinations migrate to the allowlist with their schedule switches unchanged. The original six default sections gain the hardware section. Reload the plugin and refresh the page after updating.
 

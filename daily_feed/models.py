@@ -9,12 +9,25 @@ CST = timezone(timedelta(hours=8))
 
 
 @dataclass(frozen=True)
+class WeatherCard:
+    city: str
+    sky: str
+    temperatures: str
+    symbol: str
+    observed: str
+    current: str
+    metrics: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
 class FeedItem:
     title: str
     note: str = ""
     detail: str = ""
     cover_url: str = ""
     cover: bytes = b""
+    article_url: str = ""
+    weather: WeatherCard | None = None
 
 
 @dataclass

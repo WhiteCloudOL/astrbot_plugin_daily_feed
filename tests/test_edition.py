@@ -59,6 +59,15 @@ def test_city_selection_survives_single_station_failure_and_article_limit():
                             "wind": {"direct": "东风", "power": "微风"},
                         },
                         "predict": {"detail": []},
+                        "tempchart": [
+                            {
+                                "time": "2026/01/02",
+                                "min_temp": 2,
+                                "max_temp": 15,
+                                "day_text": "晴",
+                                "night_text": "多云",
+                            }
+                        ],
                     }
                 }
             )
@@ -70,7 +79,16 @@ def test_city_selection_survives_single_station_failure_and_article_limit():
     )
     weather = asyncio.run(FeedService(Weather()).collect(profile, NOW))[0]
     assert not weather.failed and len(weather.items) == 2
-    assert "10°C" in weather.items[0].note and "杭州" in weather.items[1].title
+    assert "2～15°C" in weather.items[0].title and "杭州" in weather.items[1].title
+    card = weather.items[0].weather
+    assert (
+        card.sky == "晴转多云" and card.current == "10°C" and card.observed == "11:58"
+    )
+    assert ("湿度", "50%") in card.metrics
+    profile.options["weather"] = ColumnOptions(live=False)
+    daily = asyncio.run(FeedService(Weather()).collect(profile, NOW))[0].items[0]
+    assert daily.title == weather.items[0].title and not daily.note
+    assert not daily.weather.current and not daily.weather.metrics
 
 
 def test_section_overrides_keep_other_columns_and_filter_before_limit():

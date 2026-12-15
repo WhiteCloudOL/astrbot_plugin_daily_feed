@@ -12,7 +12,7 @@ from ..profiles import Profile
 from .client import FeedClient
 
 IMAGE_HOSTS = re.compile(
-    r"(?:shared|shared\.akamai|shared\.fastly|cdn|cdn\.akamai)\.steamstatic\.com|cdn[12]\.epicgames\.com|upload-bbs\.miyoushe\.com|i[012]\.hdslb\.com|img[0-9]?\.mydrivers\.com|img\.expreview\.com"
+    r"(?:shared|shared\.akamai|shared\.fastly|cdn|cdn\.akamai)\.steamstatic\.com|cdn[12]\.epicgames\.com|imgsb?\.gamersky\.com|i\.17173cdn\.com|i[012]\.hdslb\.com|img[0-9]?\.mydrivers\.com|img\.expreview\.com"
 )
 
 

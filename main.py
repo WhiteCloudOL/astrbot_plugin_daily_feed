@@ -62,10 +62,12 @@ class DailyFeedPlugin(Star):
             One image component, with no additional text.
         """
         profile = self.studio.settings.for_target(event.unified_msg_origin)
-        png = await self.reports.build(profile)
-        yield event.chain_result([Image.fromBytes(png)]).use_markdown(False)
+        image = await self.reports.build(profile)
+        component = Image.fromBytes(image)
+        del image
+        yield event.chain_result([component]).use_markdown(False)
 
-    async def _send(self, target: str, png: bytes) -> bool:
+    async def _send(self, target: str, image: bytes) -> bool:
         if not any(
             s.target == target
             and self.studio.settings.permits_delivery(s)
@@ -77,7 +79,7 @@ class DailyFeedPlugin(Star):
         if platform is None or not can_deliver(platform, target):
             return False
         return await self.context.send_message(
-            target, MessageChain([Image.fromBytes(png)]).use_markdown(False)
+            target, MessageChain([Image.fromBytes(image)]).use_markdown(False)
         )
 
     async def initialize(self) -> None:
@@ -101,4 +103,5 @@ class DailyFeedPlugin(Star):
             self.task.cancel()
             with suppress(asyncio.CancelledError):
                 await self.task
+        self.reports.previews.clear()
         await self.client.close()

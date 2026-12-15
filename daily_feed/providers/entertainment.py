@@ -1,44 +1,8 @@
-"""Official miHoYo announcements and Bilibili viewing feeds."""
+"""Bilibili viewing feeds."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from ..models import CST, FeedItem, normalize_title
-
-
-def parse_announcements(
-    data: dict, game: str, now: datetime
-) -> list[tuple[datetime, FeedItem]]:
-    """Select recent official posts for one game.
-
-    Args:
-        data: Miyoushe news response.
-        game: Name of the requested game.
-        now: Issue time in UTC+8.
-
-    Returns:
-        Dated posts for interleaving with other games.
-    """
-    if data["retcode"] != 0:
-        raise ValueError("Unavailable game news")
-    posts = []
-    for row in data["data"]["list"]:
-        post = row["post"]
-        stamp = datetime.fromtimestamp(int(post["created_at"]), CST)
-        if timedelta(0) <= now - stamp < timedelta(days=14):
-            posts.append(
-                (
-                    stamp,
-                    FeedItem(
-                        normalize_title(post["subject"]),
-                        f"{game}  ·  {stamp:%m/%d %H:%M}",
-                        normalize_title(
-                            row.get("text_summary") or post.get("content") or ""
-                        ),
-                        (post.get("images") or [""])[0],
-                    ),
-                )
-            )
-    return posts
+from ..models import FeedItem, normalize_title
 
 
 def parse_popular(data: dict, now: datetime, *, plays: int = 0) -> list[FeedItem]:

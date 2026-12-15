@@ -123,15 +123,19 @@ class StudioController:
         """Render an unsaved draft without sending any messages.
 
         Returns:
-            Base64 PNG for the sandboxed view.
+            Base64 JPEG for the sandboxed view.
         """
         try:
-            profile = Profile.model_validate(await request.json(default=None))
+            payload = await request.json(default=None)
+            refresh = (
+                isinstance(payload, dict) and payload.pop("refresh", False) is True
+            )
+            profile = Profile.model_validate(payload)
         except ValidationError:
             return error_response("请检查栏目、地区和推送时间。")
-        image = await self.reports.build(profile)
+        image, ttl = await self.reports.preview(profile, refresh=refresh)
         return json_response(
-            {"png": base64.b64encode(image).decode("ascii")},
+            {"jpeg": base64.b64encode(image).decode("ascii"), "ttl": int(ttl)},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -210,9 +214,11 @@ class StudioController:
             )
             if self.settings is not snapshot:
                 return error_response("发送前设置发生变更，已取消。", status_code=409)
+            component = Image.fromBytes(image)
+            del image
             async with asyncio.timeout(45):
                 sent = await self.context.send_message(
-                    target, MessageChain([Image.fromBytes(image)]).use_markdown(False)
+                    target, MessageChain([component]).use_markdown(False)
                 )
             if not sent:
                 return error_response("未找到对应平台。")

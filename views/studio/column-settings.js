@@ -46,7 +46,7 @@ export function editColumn(key, catalog, profile, save) {
       );
       sections.push(
         group(
-          "公告时间范围",
+          "资讯时间范围",
           pick(
             "days",
             [1, 3, 7, 14],
@@ -154,15 +154,52 @@ export function editColumn(key, catalog, profile, save) {
     "bili",
     "anime",
   ].includes(key);
-  sections.push(
-    group(
-      "展示内容",
-      flag(
-        "detail",
-        key === "weather" ? "体感和日出日落" : "显示摘要或补充信息",
-      ) + (hasImages ? flag("covers", "显示封面") : ""),
-    ),
-  );
+  if (key === "weather") {
+    sections.push(
+      group(
+        "今日预报",
+        flag("covers", "天气图标") +
+          flag("forecast_wind", "预报风况") +
+          flag("detail", "日出日落"),
+      ),
+      `<div class="group observed"><div class="row"><h3>实时天气</h3>${flag("live", "显示实况")}</div>
+      <p>显示实时气温和观测时间。满 3 小时或跨日的实况会自动隐藏。</p>
+      <div class="observations" ${draft.live ? "" : "hidden"}>${[
+        ["feels_like", "体感温度"],
+        ["humidity", "相对湿度"],
+        ["live_wind", "实时风况"],
+        ["wind_speed", "风速"],
+        ["rain", "降水量"],
+        ["pressure", "气压"],
+      ]
+        .map(([field, label]) => flag(field, label))
+        .join("")}</div></div>`,
+    );
+  } else {
+    const details = {
+      steam: "原价与立省金额",
+      epic: "原价与补充时间",
+      bili: "UP 主",
+    };
+    const notes = {
+      steam: "折扣价与截止时间",
+      epic: "限免状态与时间",
+      bili: "分区与播放量",
+      anime: "开播时间与集数",
+      games: "游戏、来源与日期",
+      news: "发布时间",
+      sports: "发布时间",
+      finance: "发布时间",
+    };
+    sections.push(
+      group(
+        "展示内容",
+        (key === "anime" ? "" : flag("detail", details[key] ?? "内容摘要")) +
+          flag("show_note", notes[key] ?? "来源与时间") +
+          (hasImages ? flag("covers", "封面") : ""),
+      ),
+    );
+  }
   if (key !== "weather")
     sections.push(`<div class="group"><h3>关键词筛选</h3><p>空格或逗号分隔，匹配任一词，排除优先。</p>
  <input aria-label="包含关键词" placeholder="仅包含，例如 苹果 华为" maxlength="120" data-text="include" value="${esc(draft.include)}">
@@ -193,6 +230,8 @@ export function editColumn(key, catalog, profile, save) {
     if (d.flag) {
       draft[d.flag] = !draft[d.flag];
       b.setAttribute("aria-checked", draft[d.flag]);
+      if (d.flag === "live")
+        modal.querySelector(".observations").hidden = !draft.live;
       b.firstElementChild.textContent = draft[d.flag] ? "✓" : "";
     } else if (d.field) {
       draft[d.field] = JSON.parse(d.value);

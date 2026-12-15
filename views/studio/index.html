@@ -16,30 +16,50 @@
             <small>DAILY FEED</small>
           </div>
         </div>
+        <div class="pages" role="navigation" aria-label="工作区">
+          <button
+            data-page="edition"
+            aria-pressed="true"
+            aria-controls="edition"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <path d="M8 9h8M8 13h3v3H8zM15 13h1M15 16h1" /></svg
+            >日报编辑
+          </button>
+          <button
+            data-page="audience"
+            aria-pressed="false"
+            aria-controls="audience"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="9" cy="8" r="3.5" />
+              <path
+                d="M2 20c0-8 14-8 14 0M16 5a3.5 3.5 0 0 1 0 7M18 15q4 1 4 5"
+              /></svg
+            >推送名单
+          </button>
+        </div>
         <div class="actions">
-          <span id="state" role="status">正在加载</span
-          ><button id="save" class="primary" disabled>保存设置</button>
+          <span id="state" role="status">正在加载</span>
+          <button id="send" disabled>手动推送</button>
+          <button id="save" class="primary" disabled>保存设置</button>
         </div>
       </header>
       <div id="error" role="alert" hidden></div>
-      <div class="workspace">
+      <div class="workspace" id="edition">
         <section class="editor">
           <div class="scope">
             <div class="row">
-              <label for="scope">配置对象</label
-              ><button id="add" class="link" disabled>＋ 添加会话</button>
-            </div>
-            <div class="row">
-              <feed-picker id="scope" aria-label="配置对象"></feed-picker>
-              <button id="edit" hidden>编辑</button>
+              <label for="scope">编辑对象</label>
+              <feed-picker id="scope" aria-label="编辑对象"></feed-picker>
             </div>
             <p id="hint">未单独配置的会话沿用默认设置。</p>
           </div>
-          <nav aria-label="设置分类">
+          <nav aria-label="日报设置">
             <button data-tab="modules" aria-pressed="true">信息栏目</button>
-            <button data-tab="layout">地区与版式</button>
+            <button data-tab="layout">版式与样式</button>
             <button data-tab="schedule">定时推送</button>
-            <button data-tab="audience">推送名单</button>
           </nav>
           <div id="panel"></div>
         </section>
@@ -47,10 +67,9 @@
           <div class="row preview-title">
             <h2>日报预览</h2>
             <div class="actions">
-              <span id="status" aria-live="polite"></span
-              ><button class="link" id="refresh">刷新</button
-              ><button id="zoom" disabled>放大</button
-              ><button class="primary" id="send" disabled>手动推送</button>
+              <span id="status" aria-live="polite"></span>
+              <button class="link" id="refresh">刷新</button>
+              <button id="zoom" disabled>放大</button>
             </div>
           </div>
           <div id="canvas">
@@ -59,6 +78,41 @@
           </div>
         </aside>
       </div>
+      <section id="audience" hidden aria-label="全局推送名单">
+        <div class="policy">
+          <div>
+            <h2>推送范围</h2>
+            <p id="policy-tip"></p>
+          </div>
+          <div class="chips">
+            <button data-mode="whitelist">白名单</button>
+            <button data-mode="blacklist">黑名单</button>
+          </div>
+        </div>
+        <div class="roster">
+          <div class="roster-head">
+            <div>
+              <h2>会话列表</h2>
+              <p id="totals" aria-live="polite"></p>
+            </div>
+            <div class="actions">
+              <input
+                id="filter"
+                placeholder="搜索会话、平台或编号"
+                aria-label="搜索推送会话"
+                autocomplete="off"
+              />
+              <button id="add" class="primary" disabled>＋ 添加会话</button>
+            </div>
+          </div>
+          <div class="recipient-row labels">
+            <div id="batch"></div>
+            <span>会话</span><span>平台实例</span><span>定时推送</span
+            ><span>操作</span>
+          </div>
+          <div id="recipients"></div>
+        </div>
+      </section>
     </main>
     <feed-modal id="session" hidden>
       <form id="session-form" novalidate>
@@ -71,16 +125,19 @@
             maxlength="40"
             placeholder="例如，游戏交流群"
         /></label>
-        <label
-          >会话 UMO<input
-            id="target"
-            maxlength="512"
-            autocomplete="off"
-            required
-            placeholder="平台实例:GroupMessage:会话编号"
-        /></label>
-        <p>在对应群聊或私聊发送 /sid，粘贴完整结果。不同平台的会话独立配置。</p>
-        <div id="membership"></div>
+        <div id="raw-address">
+          <label
+            >会话 UMO<input
+              id="target"
+              maxlength="512"
+              autocomplete="off"
+              placeholder="平台实例:GroupMessage:会话编号"
+          /></label>
+          <p>
+            在对应群聊或私聊发送 /sid，粘贴完整结果。不同平台的会话独立配置。
+          </p>
+        </div>
+        <p id="policy-note"></p>
         <p id="form-error" role="alert"></p>
         <div class="row">
           <button type="button" id="remove" class="danger">移除会话</button>

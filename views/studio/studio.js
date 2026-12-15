@@ -18,7 +18,9 @@ let catalog,
   revision,
   active = -1,
   tab = "modules",
-  editing = false;
+  editing = -1,
+  visible = [],
+  page = "edition";
 let previewTimer,
   previewVersion = 0,
   saved,
@@ -35,7 +37,7 @@ function dispatch() {
     settings,
     catalog.platforms,
     revision,
-    session(),
+    page === "edition" ? session() : null,
     JSON.stringify(settings) !== saved,
   );
 }
@@ -109,15 +111,39 @@ function modulePanel(profile) {
 }
 
 function layoutPanel(p) {
-  return `<div class="group"><div class="row"><h3>天气地区</h3><button class="link" data-column="weather">管理城市</button></div>
- <p>${[p.location, ...p.location.others].map((s) => escape(s.city)).join(" · ")}</p></div>
-    <div class="group">${header("日报风格", "theme")}<div class="chips">
-    <button data-theme="dawn" aria-pressed="${p.theme === "dawn"}">☀　晴空日出</button>
-    <button data-theme="night" aria-pressed="${p.theme === "night"}">☾　暮色深蓝</button></div></div>
+  const themes = [
+    ["dawn", "晴空日出"],
+    ["night", "暮色深蓝"],
+  ];
+  return `<div class="group">${header("日报风格", "theme")}
+    <div class="chips themes">${themes
+      .map(
+        ([key, name]) => `
+      <button data-theme="${key}" aria-pressed="${p.theme === key}">
+        <svg viewBox="0 0 180 88" aria-hidden="true">
+          <rect width="180" height="88" fill="var(--paper)"/>
+          <rect width="180" height="29" fill="var(--sky)"/>
+          <circle cx="120" cy="16" r="10" fill="var(--sun)"/>
+          ${key === "night" ? '<circle cx="125" cy="13" r="9" fill="var(--sky)"/>' : ""}
+          <path fill="var(--ridge)" d="M37 29 Q77 8 122 20 T180 29Z"/>
+          <path fill="var(--hill)" d="M0 29 Q45 14 95 24 T180 29Z"/>
+          <rect x="8" y="9" width="30" height="6" rx="2" fill="var(--headline)"/>
+          ${["#ffe6ae", "#c9e0ff", "#e3d3ff"]
+            .map(
+              (color, i) => `
+            <g transform="translate(${7 + i * 57} 35)">
+              <rect width="52" height="46" rx="4" fill="var(--sheet)"/>
+              <rect width="52" height="9" rx="3" fill="${color}"/>
+              <path d="M6 17h39 M6 23h29 M6 32h39 M6 38h23" stroke="var(--text)" stroke-linecap="round" stroke-width="2"/>
+            </g>`,
+            )
+            .join("")}
+        </svg>${name}
+      </button>`,
+      )
+      .join("")}</div></div>
     <div class="group">${header("每栏最多展示", "limit")}<feed-limit value="${p.limit}" max="${catalog.maxItems}" aria-label="每栏最多展示"></feed-limit>
-<p>可在栏目齿轮中单独调整上限。长栏目自动续栏，天气按城市数展示。</p></div>
-    <div class="group">${header("关注的二游", "games")}<div class="chips">${catalog.games.map((game) => `<button data-game="${escape(game)}" aria-pressed="${p.games.includes(game)}">${escape(game)}</button>`).join("")}</div>
-    <p>${p.modules.includes("games") ? "优先展示各游戏最新公告。" : "二游公告已关闭，开启后生效。"}</p></div>`;
+    <p>长栏目会自动续栏。各栏目可通过齿轮单独设置上限。</p></div>`;
 }
 
 function schedulePanel(p) {
@@ -131,7 +157,7 @@ function schedulePanel(p) {
       ? "此会话已被名单排除，开启定时也不会发送。"
       : `名单内有 ${count} 个会话已开启定时推送。`;
   return `<div class="group">${header("自动发送", "enabled")}<div class="row"><span>${session() ? "向当前会话推送" : "默认开启推送"}</span>${toggle("enabled", p.enabled, "自动发送")}</div>
-  <p>${tip} <button class="link" data-audience>查看推送名单</button></p></div>
+  <p>${tip}</p></div>
   <div class="group">${header("推送计划 · 北京时间", "schedules")}
   ${p.schedules
     .map(
@@ -146,6 +172,15 @@ function schedulePanel(p) {
 }
 
 function render() {
+  $("#edition").hidden = page !== "edition";
+  $("#audience").hidden = page !== "audience";
+  document
+    .querySelectorAll("[data-page]")
+    .forEach((el) => el.setAttribute("aria-pressed", page === el.dataset.page));
+  if (page === "audience") {
+    visible = audiencePanel(settings, catalog.platforms);
+    return;
+  }
   const s = session(),
     p = resolved();
   $("#scope").set(
@@ -153,30 +188,24 @@ function render() {
       ["-1", "默认设置"],
       ...settings.sessions.map((item, i) => {
         const [name, id] = display(item, catalog.platforms);
-        return [
-          String(i),
-          name + (id || item.label ? " · " + item.target.split(":")[0] : ""),
-          id,
-        ];
+        return [String(i), name + " · " + item.target.split(":")[0], id];
       }),
     ],
     active,
   );
-  $("#edit").hidden = !s;
   $("#hint").textContent = s
     ? "只修改这个会话。未调整的项目会继续跟随默认设置。"
-    : "未单独配置的会话沿用默认设置。";
+    : settings.sessions.length
+      ? "未单独配置的会话沿用默认设置。"
+      : "所有会话沿用默认设置。可在「推送名单」添加会话。";
   document
     .querySelectorAll("[data-tab]")
     .forEach((el) => el.setAttribute("aria-pressed", tab === el.dataset.tab));
-  if (tab === "audience")
-    $("#hint").textContent = "推送名单全局生效，按平台和会话分别控制。";
-  panel.innerHTML =
-    tab === "audience"
-      ? audiencePanel(settings, catalog.platforms)
-      : { modules: modulePanel, layout: layoutPanel, schedule: schedulePanel }[
-          tab
-        ](p);
+  panel.innerHTML = {
+    modules: modulePanel,
+    layout: layoutPanel,
+    schedule: schedulePanel,
+  }[tab](p);
   panel.querySelectorAll("feed-picker[data-time]").forEach((picker) => {
     const part = Number(picker.dataset.part);
     const values = Array.from({ length: part ? 60 : 24 }, (_, v) =>
@@ -189,41 +218,78 @@ function render() {
   });
 }
 
-function queuePreview(delay = 400) {
+const previews = new Map();
+const pending = new Map();
+
+async function previewImage(profile, refresh) {
+  const { modules, theme, limit, options, location, games } = profile;
+  const key = JSON.stringify([
+    modules,
+    theme,
+    limit,
+    modules.map((k) => options[k] ?? catalog.initialOptions),
+    modules.includes("weather") ? location : null,
+    modules.includes("games") ? games : null,
+  ]);
+  const saved = previews.get(key);
+  if (!refresh && saved?.expires > Date.now()) return saved.src;
+  if (pending.has(key)) return pending.get(key);
+
+  const job = bridge
+    .apiPost("preview", { ...profile, refresh })
+    .then(({ jpeg, ttl }) => {
+      const src = "data:image/jpeg;base64," + jpeg;
+      const drop = (k) => {
+        clearTimeout(previews.get(k)?.timer);
+        previews.delete(k);
+      };
+      drop(key);
+      const lifetime = ttl * 1000;
+      if (lifetime > 0 && src.length <= 12000000) {
+        const timer = setTimeout(() => drop(key), lifetime);
+        previews.set(key, { src, expires: Date.now() + lifetime, timer });
+        while (
+          previews.size > 3 ||
+          [...previews.values()].reduce((n, item) => n + item.src.length, 0) >
+            12000000
+        )
+          drop(previews.keys().next().value);
+      }
+      return src;
+    })
+    .finally(() => pending.delete(key));
+  pending.set(key, job);
+  return job;
+}
+
+function queuePreview(delay = 400, refresh = false) {
   const ticket = ++previewVersion;
   clearTimeout(previewTimer);
   $("#status").textContent = "生成中…";
+  $("#refresh").disabled = true;
   $("#zoom").disabled = true;
-  $("#image").hidden = true;
-  $("#loading").hidden = false;
+  $("#loading").hidden = !$("#image").hidden;
   $("#loading").textContent = "正在排版…";
   previewTimer = setTimeout(async () => {
     try {
-      const { png } = await bridge.apiPost("preview", resolved());
+      const src = await previewImage(resolved(), refresh);
       if (ticket !== previewVersion) return;
-      $("#image").src = "data:image/png;base64," + png;
+      if ($("#image").getAttribute("src") !== src) $("#image").src = src;
       $("#image").hidden = false;
       $("#loading").hidden = true;
       $("#zoom").disabled = false;
-      $("#status").textContent = "横版 · PNG";
+      $("#status").textContent = "横版 · JPG";
     } catch (e) {
       if (ticket !== previewVersion) return;
+      $("#image").hidden = true;
+      $("#image").removeAttribute("src");
+      $("#loading").hidden = false;
       $("#status").textContent = "预览失败";
       $("#loading").textContent = e.message || "请刷新预览";
+    } finally {
+      if (ticket === previewVersion) $("#refresh").disabled = false;
     }
   }, delay);
-}
-
-function toggleList(key, value) {
-  const list = resolved()[key];
-  if (list.includes(value) && list.length === 1)
-    return error(
-      key === "games" ? "请至少保留一款游戏。" : "请至少保留一个栏目。",
-    );
-  setField(
-    key,
-    list.includes(value) ? list.filter((v) => v !== value) : [...list, value],
-  );
 }
 
 panel.onclick = (event) => {
@@ -258,43 +324,24 @@ panel.onclick = (event) => {
     });
     return;
   }
-  if ("dispatch" in d) return dispatch();
-  if ("audience" in d) {
-    tab = "audience";
-    return render();
-  }
-  if ("add" in d) return openEditor(false);
-  if ("mode" in d) {
-    settings.delivery_mode = d.mode;
-    return changed(false);
-  }
-  if ("member" in d || "batch" in d) {
-    const key =
-      settings.delivery_mode === "whitelist" ? "allowlisted" : "blocklisted";
-    if ("member" in d) {
-      const s = settings.sessions[d.member];
-      s[key] = !s[key];
-    } else settings.sessions.forEach((s) => (s[key] = d.batch === "all"));
-    return changed(false);
-  }
-  if ("configure" in d) {
-    active = Number(d.configure);
-    tab = "schedule";
-    render();
-    return queuePreview();
-  }
   if ("reset" in d) return setField(d.reset, undefined);
-  if ("toggle" in d)
-    return d.toggle === "enabled"
-      ? setField("enabled", !p.enabled)
-      : toggleList("modules", d.toggle);
+  if ("toggle" in d) {
+    const key = d.toggle;
+    if (key === "enabled") return setField("enabled", !p.enabled);
+    const selected = p.modules.includes(key);
+    if (selected && p.modules.length === 1)
+      return error("请至少保留一个栏目。");
+    return setField(
+      "modules",
+      selected ? p.modules.filter((k) => k !== key) : [...p.modules, key],
+    );
+  }
   if ("move" in d) {
     const list = [...p.modules],
       i = Number(d.move);
     list.splice(i + Number(d.step), 0, ...list.splice(i, 1));
     return setField("modules", list);
   }
-  if ("game" in d) return toggleList("games", d.game);
   if ("theme" in d) return setField("theme", d.theme);
 
   if ("day" in d) {
@@ -331,62 +378,111 @@ panel.onchange = ({ target }) => {
   }
 };
 
-function openEditor(edit) {
-  editing = edit;
-  $("#form-title").textContent = edit ? "编辑会话" : "添加会话";
-  $("#label").value = edit ? session().label : "";
-  $("#target").value = edit ? session().target : "";
+function showPage(next) {
+  page = next;
+  error();
+  render();
+  if (page === "edition") queuePreview(0);
+  window.scrollTo(0, 0);
+}
+$(".pages").onclick = (e) => {
+  const next = e.target.closest("[data-page]")?.dataset.page;
+  if (settings && next && page !== next) showPage(next);
+};
+$("#filter").oninput = () => {
+  visible = audiencePanel(settings, catalog.platforms);
+};
+$("#audience").onclick = (e) => {
+  const button = e.target.closest("button");
+  if (!button || !settings) return;
+  const d = button.dataset;
+  if (button.id === "add") return openEditor(-1);
+  if ("edit" in d) return openEditor(Number(d.edit));
+  if ("configure" in d) {
+    active = Number(d.configure);
+    tab = "modules";
+    return showPage("edition");
+  }
+  if ("schedule" in d) {
+    const item = settings.sessions[Number(d.schedule)];
+    if (!allowed(settings, item)) return;
+    item.overrides.enabled = !(
+      item.overrides.enabled ?? settings.defaults.enabled
+    );
+    changed(false);
+    document
+      .querySelector(`[data-schedule="${d.schedule}"]`)
+      ?.focus({ preventScroll: true });
+    return;
+  }
+  if ("mode" in d) settings.delivery_mode = d.mode;
+  else if ("member" in d || "batch" in d) {
+    const key =
+      settings.delivery_mode === "whitelist" ? "allowlisted" : "blocklisted";
+    const rows = "member" in d ? [Number(d.member)] : visible;
+    const next = button.getAttribute("aria-checked") !== "true";
+    for (const i of rows) settings.sessions[i][key] = next;
+  } else return;
+  changed(false);
+  if ("member" in d)
+    document
+      .querySelector(`[data-member="${d.member}"]`)
+      ?.focus({ preventScroll: true });
+};
+
+function openEditor(index) {
+  editing = index;
+  const item = settings.sessions[index];
+  $("#form-title").textContent = item ? "编辑会话" : "添加会话";
+  $("#label").value = item?.label || "";
+  $("#target").value = item?.target || "";
   $("#form-error").textContent = "";
-  $("#remove").hidden = !edit;
-  directory(settings, catalog.platforms, edit ? session() : null);
+  $("#remove").hidden = !item;
+  directory(settings, catalog.platforms, item);
   $("#session").showModal();
 }
-
 $("#session-form").onsubmit = (event) => {
   event.preventDefault();
   const target = $("#target").value.trim(),
     label = $("#label").value.trim();
   if (!/^[^:\s]+:(GroupMessage|FriendMessage|OtherMessage):\S+$/.test(target)) {
-    $("#form-error").textContent = "请复制 /sid 返回的完整 UMO。";
+    $("#form-error").textContent =
+      "请选择会话、填写 OpenID 或粘贴 /sid 返回的完整 UMO。";
     return;
   }
   if (
-    settings.sessions.some(
-      (item, i) => item.target === target && (!editing || i !== active),
-    )
+    settings.sessions.some((item, i) => item.target === target && i !== editing)
   ) {
-    $("#form-error").textContent = "这个会话已存在，请从配置对象中选择。";
+    $("#form-error").textContent = "会话已在名单中，请直接编辑。";
     return;
   }
-  const member =
-    settings.delivery_mode === "whitelist" ? "allowlisted" : "blocklisted";
-  const joined = $("#join").getAttribute("aria-checked") === "true";
-  const fields = { target, label, [member]: joined };
-  if (editing) {
-    if (session().target !== target)
-      Object.assign(session(), { allowlisted: false, blocklisted: false });
-    Object.assign(session(), fields);
-  } else
-    active =
-      settings.sessions.push({
-        overrides: {},
-        allowlisted: false,
-        blocklisted: false,
-        ...fields,
-      }) - 1;
+  if (editing >= 0) {
+    const item = settings.sessions[editing];
+    if (item.target !== target)
+      Object.assign(item, { allowlisted: false, blocklisted: false });
+    Object.assign(item, { target, label });
+  } else {
+    settings.sessions.push({
+      target,
+      label,
+      overrides: {},
+      allowlisted: settings.delivery_mode === "whitelist",
+      blocklisted: false,
+    });
+  }
+  $("#filter").value = "";
   $("#session").close();
-  changed();
+  changed(false);
 };
-
 $("#remove").onclick = () => {
-  settings.sessions.splice(active, 1);
-  active = -1;
+  if (editing < 0) return;
+  settings.sessions.splice(editing, 1);
+  if (active === editing) active = -1;
+  else if (active > editing) active--;
   $("#session").close();
-  changed();
+  changed(false);
 };
 $("#cancel").onclick = () => $("#session").close();
-$("#edit").onclick = () => openEditor(true);
-$("#add").onclick = () => openEditor(false);
 $("#scope").onchange = (e) => {
   active = Number(e.target.value);
   error();
@@ -399,8 +495,10 @@ $("nav").onclick = (e) => {
   error();
   render();
 };
-$("#refresh").onclick = () => (settings ? queuePreview(0) : location.reload());
+$("#refresh").onclick = () =>
+  settings ? queuePreview(0, true) : location.reload();
 $("#zoom").onclick = $("#image").onclick = () => {
+  if ($("#zoom").disabled) return;
   $("#full img").src = $("#image").src;
   $("#full").showModal();
   const img = $("#full img");
@@ -413,11 +511,14 @@ $("#scale").onclick = $("#full img").onclick = () => {
   const actual = $("#full img").classList.toggle("actual");
   $("#scale").textContent = actual ? "适应宽度" : "原图大小";
 };
+$("#full").addEventListener("close", () =>
+  $("#full img").removeAttribute("src"),
+);
 $("#close").onclick = () => $("#full").close();
 $("#save").onclick = async () => {
   const current = version;
   $("#save").disabled = true;
-  $(".workspace").inert = true;
+  $("main").inert = true;
   try {
     const data = await bridge.apiPost("settings", { settings, revision });
     revision = data.revision;
@@ -428,7 +529,7 @@ $("#save").onclick = async () => {
   } catch (e) {
     error(e.message || "保存失败，请重试。");
   } finally {
-    $(".workspace").inert = false;
+    $("main").inert = false;
     state();
   }
 };
@@ -443,7 +544,7 @@ try {
   saved = JSON.stringify(settings);
   $("#send").disabled = $("#add").disabled = false;
   loadGroupNames(settings, catalog.platforms, () => {
-    if (tab === "audience" || tab === "modules") render();
+    if (page === "audience" || tab === "modules") render();
   });
   state();
   render();

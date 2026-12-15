@@ -76,6 +76,7 @@ class ColumnOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     limit: int = Field(default=0, ge=0, le=MAX_ITEMS)
     detail: bool = True
+    show_note: bool = True
     covers: bool = True
     include: str = Field(default="", max_length=120)
     exclude: str = Field(default="", max_length=120)
@@ -94,6 +95,14 @@ class ColumnOptions(BaseModel):
     days: Literal[1, 3, 7, 14] = 14
     plays: int = Field(default=0, ge=0, le=100000)
     pending: bool = False
+    live: bool = True
+    forecast_wind: bool = False
+    humidity: bool = True
+    live_wind: bool = True
+    feels_like: bool = True
+    pressure: bool = False
+    rain: bool = False
+    wind_speed: bool = False
 
 
 class Profile(BaseModel):

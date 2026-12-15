@@ -1,17 +1,17 @@
-"""Typeset one responsive PNG using the plugin's offline font family."""
+"""Typeset one responsive JPEG using the plugin's offline font family."""
 
 import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
-from itertools import combinations
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from ..catalog import COLUMNS
 from ..models import FeedSection
+from .weather import render_weather
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
 COLUMN = 796
@@ -35,7 +35,7 @@ class _Story:
     def height(self) -> int:
         return (
             max(
-                112 if self.cover else 0,
+                self.cover.height if self.cover else 0,
                 len(self.title) * TITLE_STEP
                 + len(self.detail) * DETAIL_STEP
                 + (NOTE_STEP if self.note else 0),
@@ -57,69 +57,46 @@ class _Block:
 
 def _columns(blocks: list[_Block]) -> list[list[_Block]]:
     """Find a balanced newspaper layout without changing the reading order."""
-    heights = [block.height for block in blocks]
-    # Tall editions can break within a section. Balance the rows instead of
-    # adding large horizontal gaps to force the canvas into landscape.
-    total = sum(heights)
-    target = max(1150, math.ceil(math.sqrt(total * (COLUMN + GUTTER) / 1.55)) - 140)
-    if max(heights) > target * 1.25 or total > 19500:
-        rows = [(b.key, i, row) for b in blocks for i, row in enumerate(b.stories)]
-        # Minimize the sum of squared height deviations over every column,
-        # including the last one. Prefer section boundaries on near ties.
-        costs = [0] + [math.inf] * len(rows)
-        starts = [0] * (len(rows) + 1)
-        for end in range(1, len(rows) + 1):
-            used = 0
-            for start in range(end - 1, -1, -1):
-                key, index, story = rows[start]
-                if start == end - 1 or key != rows[start + 1][0]:
-                    used += 112
-                used += story.height
-                if used > target * 1.4:
-                    break
-                if start == 0 and end == len(rows):
-                    continue
-                cost = costs[start] + (used - target) ** 2 + (180**2 if index else 0)
-                if cost < costs[end]:
-                    costs[end] = cost
-                    starts[end] = start
-        end = len(rows)
-        columns = []
-        while end:
-            group = []
-            for key, index, story in rows[starts[end] : end]:
-                if not group or not index:
-                    group.append(_Block(key, [], bool(index)))
-                group[-1].stories.append(story)
-            columns.append(group)
-            end = starts[end]
-        return columns[::-1]
-    if len(blocks) == 1:
-        first = blocks[0]
-        if len(first.stories) == 1:
-            return [blocks]
-        mid = (len(first.stories) + 1) // 2
-        return [
-            [_Block(first.key, first.stories[:mid])],
-            [_Block(first.key, first.stories[mid:], True)],
-        ]
-    best_score = math.inf
-    best = []
-    # At most 13 sections, so every possible break between sections is cheap.
-    for count in range(2, min(len(blocks), 6) + 1):
-        width = 2 * MARGIN + count * COLUMN + (count - 1) * GUTTER
-        for breaks in combinations(range(1, len(blocks)), count - 1):
-            stops = (0, *breaks, len(blocks))
-            spans = list(zip(stops, stops[1:]))
-            totals = [sum(heights[start:end]) for start, end in spans]
-            tallest = max(totals)
-            ratio = width / (HEADER + FOOTER + tallest)
-            imbalance = sum((1 - height / tallest) ** 2 for height in totals) / count
-            score = abs(math.log(ratio / 1.62)) + imbalance + max(0, 1.22 - ratio) * 4
-            if score < best_score:
-                best_score = score
-                best = [blocks[start:end] for start, end in spans]
-    return best
+    if len(blocks) == 1 and len(blocks[0].stories) == 1:
+        return [blocks]
+    # Score breaks between stories even if all sections could fit intact.
+    total = sum(block.height for block in blocks)
+    target = max(850, math.ceil(math.sqrt(total * (COLUMN + GUTTER) / 1.55)) - 140)
+    rows = [(b.key, i, row) for b in blocks for i, row in enumerate(b.stories)]
+    # Minimize the sum of squared height deviations over every column,
+    # including the last one. Prefer section boundaries on near ties.
+    costs = [0] + [math.inf] * len(rows)
+    starts = [0] * (len(rows) + 1)
+    for end in range(1, len(rows) + 1):
+        used = 0
+        for start in range(end - 1, -1, -1):
+            key, index, story = rows[start]
+            if start == end - 1 or key != rows[start + 1][0]:
+                used += 112
+            used += story.height
+            if used > target * 1.4:
+                break
+            if start == 0 and end == len(rows):
+                continue
+            slack = used - target
+            penalty = slack**2
+            if end == len(rows) and slack < 0:
+                penalty *= 0.55
+            cost = costs[start] + penalty + (108**2 if index else 0)
+            if cost < costs[end]:
+                costs[end] = cost
+                starts[end] = start
+    end = len(rows)
+    columns = []
+    while end:
+        group = []
+        for key, index, story in rows[starts[end] : end]:
+            if not group or not index:
+                group.append(_Block(key, [], bool(index)))
+            group[-1].stories.append(story)
+        columns.append(group)
+        end = starts[end]
+    return columns[::-1]
 
 
 class NewspaperRenderer:
@@ -358,7 +335,9 @@ class NewspaperRenderer:
                 bold=True,
             )
 
-    def _draw_block(self, block: _Block, x: int, y: int, extra: int) -> int:
+    def _draw_block(
+        self, block: _Block, x: int, y: int, extra: int, padding: int
+    ) -> int:
         name, source = COLUMNS[block.key]
         if block.continued:
             name += "  ·  续"
@@ -377,7 +356,7 @@ class NewspaperRenderer:
             "bili": "#ffe0ec",
             "anime": "#efe5ff",
         }[block.key]
-        bottom = y + block.height + extra * len(block.stories) - 36
+        bottom = y + block.height + extra * len(block.stories) + padding - 36
         box = (x - 25, y - 17, x + COLUMN + 25, bottom)
         self.draw.rounded_rectangle(
             (x - 25, y - 10, x + COLUMN + 25, bottom + 7), 32, self.rule
@@ -406,8 +385,11 @@ class NewspaperRenderer:
             if row.cover:
                 self.canvas.paste(
                     row.cover,
-                    (x + COLUMN - 198, top + (row.height - 44 - 112) // 2),
-                    self.cover_mask,
+                    (
+                        x + COLUMN - row.cover.width,
+                        top + (row.height - 44 - row.cover.height) // 2,
+                    ),
+                    self.cover_mask if row.cover.width == 198 else None,
                 )
             for line in row.title:
                 self._line(x, y + 22, line, TITLE_SIZE, self.ink, bold=True)
@@ -428,7 +410,7 @@ class NewspaperRenderer:
         return y + 40
 
     def render(self, sections: list[FeedSection], now: datetime) -> bytes:
-        """Typeset one landscape PNG with balanced, ordered columns.
+        """Typeset one landscape JPEG with balanced, ordered columns.
 
         Args:
             sections: Selected sections with their deduplicated stories.
@@ -441,6 +423,10 @@ class NewspaperRenderer:
         for section in sections:
             rows = []
             for item in section.items:
+                if item.weather:
+                    card = render_weather(item.weather, COLUMN, self.dark, self._font)
+                    rows.append(_Story([], [], "", card))
+                    continue
                 cover = None
                 if item.cover:
                     try:
@@ -456,7 +442,7 @@ class NewspaperRenderer:
                                 )
                     except (OSError, ValueError, Image.DecompressionBombError):
                         cover = None
-                available = COLUMN - 220 if cover else COLUMN
+                available = COLUMN - cover.width - 22 if cover else COLUMN
                 rows.append(
                     _Story(
                         self._wrap(item.title, TITLE_SIZE, available, 3, bold=True),
@@ -484,7 +470,8 @@ class NewspaperRenderer:
         if len(columns) == 1:
             width = 1080
         # Compose one strip at a time to bound peak memory on large editions.
-        scale = min(1.0, math.sqrt(22_000_000 / (width * height)))
+        long_edge = 2560 if len(columns) <= 5 else 3072
+        scale = min(1.0, long_edge / max(width, height))
         canvas = Image.new(
             "RGB", (round(width * scale), round(height * scale)), self.paper
         )
@@ -517,12 +504,15 @@ class NewspaperRenderer:
                 else (width - COLUMN) // 2
             )
             start_strip(COLUMN + 56, body + 20)
-            extra = min(
-                105, (body - used) // sum(len(block.stories) for block in group)
-            )
+            # Spread a little breathing room across rows and leave any remaining
+            # space inside the bottom card. The last column ends naturally.
+            gap = body - used if col < len(columns) - 1 else 0
+            count = sum(len(block.stories) for block in group)
+            extra = min(26, gap // count)
             y = 20
             for block in group:
-                y = self._draw_block(block, 28, y, extra)
+                padding = gap - extra * count if block is group[-1] else 0
+                y = self._draw_block(block, 28, y, extra, padding)
             finish_strip(x - 28, HEADER - 20)
         start_strip(width, FOOTER)
         self._line(MARGIN, 41, "朝闻日报    /    DAILY FEED", 24, self.muted, bold=True)
@@ -540,8 +530,19 @@ class NewspaperRenderer:
             right=True,
         )
         finish_strip(0, height - FOOTER)
-        if scale < 1:
-            canvas = canvas.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
-        buf = BytesIO()
-        canvas.save(buf, "PNG", compress_level=3)
-        return buf.getvalue()
+        # Keep small colored glyphs sharp. Only lower quality for dense issues.
+        budget = 1536 * 1024
+        quality = 86
+        while True:
+            buf = BytesIO()
+            canvas.save(buf, "JPEG", quality=quality, subsampling=0, optimize=True)
+            if buf.tell() <= budget:
+                return buf.getvalue()
+            if quality > 76:
+                quality -= 5
+            else:
+                ratio = math.sqrt(budget / buf.tell()) * 0.97
+                canvas = canvas.resize(
+                    (int(canvas.width * ratio), int(canvas.height * ratio)),
+                    Image.Resampling.LANCZOS,
+                )

@@ -1,11 +1,11 @@
 """Bounded transport shared by public sources."""
 
 import asyncio
-from collections import OrderedDict
-from time import monotonic
 from weakref import WeakValueDictionary
 
 import httpx
+
+from ..cache import ByteCache
 
 
 class FeedClient:
@@ -19,11 +19,14 @@ class FeedClient:
             follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0 (compatible; AstrBot DailyFeed/2.0)"},
         )
-        self.cache = OrderedDict()
+        self.cache = ByteCache(96, 16 * 1024 * 1024)
+        self.covers = ByteCache(72, 16 * 1024 * 1024)
         self.locks = WeakValueDictionary()
 
     async def close(self):
         """Release pooled HTTP connections."""
+        self.cache.clear()
+        self.covers.clear()
         await self.client.aclose()
 
     async def fetch(self, url: str, ttl: int = 0, *, cover: bool = False) -> bytes:
@@ -38,9 +41,10 @@ class FeedClient:
             Size-limited response body.
         """
         async with self.locks.setdefault(url, asyncio.Lock()):
-            cached = self.cache.get(url)
-            if cached and cached[0] > monotonic():
-                return cached[1]
+            cache = self.covers if cover else self.cache
+            cached = cache.get(url)
+            if cached:
+                return cached[0]
             async with asyncio.timeout(self.timeout):
                 async with self.client.stream(
                     "GET", url, follow_redirects=not cover
@@ -52,7 +56,5 @@ class FeedClient:
                         if len(body) > (1_800_000 if cover else 3_000_000):
                             raise ValueError("Response too large")
             raw = bytes(body)
-            self.cache[url] = (monotonic() + (ttl or self.ttl), raw)
-            if len(self.cache) > 96:
-                self.cache.popitem(last=False)
+            cache.put(url, raw, ttl or self.ttl)
             return raw

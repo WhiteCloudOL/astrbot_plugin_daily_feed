@@ -278,6 +278,7 @@ class FeedModal extends HTMLElement {
     document.body.classList.remove("modal-open");
     document.querySelector("main").inert = false;
     this.previous?.focus({ preventScroll: true });
+    this.dispatchEvent(new Event("close"));
   }
 }
 customElements.define("feed-modal", FeedModal);

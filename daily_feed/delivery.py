@@ -49,7 +49,7 @@ class DeliveryScheduler:
                 groups.setdefault(layout, []).append((session.target, keys, profile))
         for deliveries in groups.values():
             try:
-                png = await self.reports.build(deliveries[0][2], scheduled=True)
+                image = await self.reports.build(deliveries[0][2], scheduled=True)
             except Exception:
                 logging.getLogger("astrbot").exception(
                     "Scheduled report generation failed"
@@ -58,7 +58,7 @@ class DeliveryScheduler:
             for target, keys, _ in deliveries:
                 try:
                     async with asyncio.timeout(45):
-                        if not await self.send(target, png):
+                        if not await self.send(target, image):
                             raise RuntimeError("Platform unavailable")
                     self.sent.update(dict.fromkeys(keys, day))
                     save_json(self.path, json.dumps(self.sent, ensure_ascii=False))
@@ -68,3 +68,4 @@ class DeliveryScheduler:
                         target.split(":")[0],
                         type(exc).__name__,
                     )
+            del image

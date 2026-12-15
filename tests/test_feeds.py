@@ -4,10 +4,11 @@ import asyncio
 from datetime import datetime
 from io import BytesIO
 
-from PIL import Image
+from PIL import Image, ImageSequence
 
 from daily_feed.models import CST
 from daily_feed.profiles import Profile
+from daily_feed.providers.games import parse_game_news
 from daily_feed.providers.press import parse_articles
 from daily_feed.providers.stores import parse_epic, parse_steam
 from daily_feed.providers.weather import parse_weather
@@ -125,8 +126,22 @@ def test_disabled_sources_are_skipped_and_failure_keeps_remaining_image():
     )
     image = Image.open(BytesIO(NewspaperRenderer("dawn").render(sections, NOW)))
     assert (
-        image.format == "PNG"
+        image.format == "JPEG"
         and image.width == 1792
         and image.width > image.height
-        and not image.is_animated
+        and sum(1 for _ in ImageSequence.Iterator(image)) == 1
     )
+
+
+def test_game_headlines_exclude_notices_unrelated_games_and_stale_articles():
+    page = '<div class="news-list">' + "".join(
+        f'<span class="tag-news">新闻</span><a href="//news.17173.com/content/{date}/000100001.shtml">{title}</a>'
+        for date, title in [
+            ("01022026", "原神音乐会幕后访谈"),
+            ("01022026", "原神版本更新公告"),
+            ("01022026", "另一款游戏音乐会"),
+            ("12202025", "原神新版本前瞻"),
+        ]
+    )
+    results = parse_game_news(page.encode(), "原神", "17173", NOW, 3)
+    assert [item.title for _, item in results] == ["原神音乐会幕后访谈"]
