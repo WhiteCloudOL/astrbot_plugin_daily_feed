@@ -442,7 +442,7 @@ feed-modal input {
 }
 @media (max-width: 450px) {
   .brand img {
-    width: 54px;
+    width: 36px;
     height: 36px;
   }
   h1 {
@@ -907,13 +907,10 @@ feed-limit {
   background-attachment: fixed;
 }
 header .brand {
-  gap: 6px;
+  gap: 12px;
 }
 header .brand small {
   color: var(--orange);
-}
-header .brand img {
-  object-fit: contain;
 }
 button.primary {
   border-radius: 15px;

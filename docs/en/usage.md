@@ -18,7 +18,7 @@ Select the gear on **本地天气** or open **地区与版式 → 管理城市**
 
 ![Multiple cities](../images/weather-dialog.png)
 
-The other gears control entry counts, summaries, keywords and source-specific filters. Separate keywords with spaces or commas. Any included term matches and exclusions take priority. Select AIHOT highlights, product categories, price and discount limits, upcoming giveaways or a minimum video view count. Hardware, game and video sections can show thumbnails. **地区与版式** offers **云朵晴空** (light) and **暮色深蓝** (night). Under **每栏最多展示**, drag the slider or use the arrow keys to set a shared cap of 1–20 items per section. The default is four. Use a section’s own slider to override this cap. Click **跟随统一设置** to use the shared value again.
+The other gears control entry counts, summaries, keywords and source-specific filters. Separate keywords with spaces or commas. Any included term matches and exclusions take priority. Select AIHOT highlights, product categories, price and discount limits, upcoming giveaways or a minimum video view count. Hardware, game and video sections can show thumbnails. **地区与版式** offers **晴空日出** (light) and **暮色深蓝** (night). Under **每栏最多展示**, drag the slider or use the arrow keys to set a shared cap of 1–20 items per section. The default is four. Use a section’s own slider to override this cap. Click **跟随统一设置** to use the shared value again.
 
 Filtering can leave fewer items. Long sections flow into adjacent columns marked **续**. Long titles and summaries still use an ellipsis. Large editions scale down to keep a single landscape PNG. Click **放大** to inspect the image.
 

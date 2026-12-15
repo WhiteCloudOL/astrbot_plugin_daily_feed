@@ -238,96 +238,107 @@ class NewspaperRenderer:
 
     def _masthead(self, now: datetime, width: int):
         draw = self.draw
-        draw.rectangle((0, 0, width, HEADER), self.sky)
-        cloud = "#253957" if self.dark else "#f3fbff"
-        for i in range(-1, width // 136 + 2):
-            x = i * 136
-            y = 223 + round(16 * math.sin(i * 1.9))
-            draw.ellipse((x - 90, y - 40, x + 92, y + 114), cloud)
-            draw.ellipse((x - 100, y - 10, x + 105, y + 124), self.paper)
-
         compact = width < 1500
-        if not compact:
-            sun_x = width - 720
-            if self.dark:
-                draw.ellipse((sun_x - 62, 48, sun_x + 62, 172), "#ffe6ad")
-                draw.ellipse((sun_x - 28, 26, sun_x + 84, 137), self.sky)
-            else:
-                for a in range(12):
-                    dx, dy = math.cos(a * math.pi / 6), math.sin(a * math.pi / 6)
-                    draw.line(
-                        (
-                            sun_x + 72 * dx,
-                            112 + 72 * dy,
-                            sun_x + 88 * dx,
-                            112 + 88 * dy,
-                        ),
-                        "#ffb94f",
-                        8,
-                    )
-                draw.ellipse((sun_x - 60, 52, sun_x + 60, 172), "#ffdb70")
-                for sign in (-1, 1):
-                    eye = sun_x + sign * 19
-                    draw.ellipse((eye - 4, 103, eye + 4, 117), self.ink)
-                    cheek = sun_x + sign * 35
-                    draw.ellipse((cheek - 10, 118, cheek + 10, 129), "#ff9983")
-                draw.arc((sun_x - 10, 111, sun_x + 10, 130), 8, 172, self.ink, 4)
-            # A curved dotted flight path links the masthead to the date.
-            if width > 2100:
-                span = sun_x - 1040
-                for x in range(0, span, 20):
-                    y = 118 + 40 * math.sin(2 * math.pi * x / span)
-                    draw.ellipse((x + 820, y, x + 826, y + 6), "#6da8d8")
-                x = sun_x - 215
-                draw.polygon(
-                    [(x - 30, 104), (x + 65, 64), (x + 25, 153), (x + 6, 118)],
-                    "#ff857b",
+        horizon = HEADER - 46
+        draw.rectangle((0, 0, width, horizon), self.sky)
+        # Keep both text margins clear as the illustration grows with the page.
+        start = 430 if compact else 490
+        end = width - (310 if compact else 505)
+        span = end - start
+        center = start + round(span * 0.60)
+        radius = 68 if compact else 88
+        y = 148
+        disk = "#ffdc9a" if self.dark else "#ff9263"
+        draw.ellipse((center - radius, y - radius, center + radius, y + radius), disk)
+        if self.dark:
+            draw.ellipse(
+                (
+                    center - radius // 3,
+                    y - radius - 22,
+                    center + radius + 14,
+                    y + radius - 34,
+                ),
+                self.sky,
+            )
+        else:
+            for i in range(7):
+                angle = math.pi * (1.12 + i * 0.125)
+                dx, dy = math.cos(angle), math.sin(angle)
+                inner, outer = radius + 14, radius + 31
+                draw.line(
+                    (
+                        center + inner * dx,
+                        y + inner * dy,
+                        center + outer * dx,
+                        y + outer * dy,
+                    ),
+                    "#ffb06d",
+                    6,
                 )
-                draw.polygon([(x + 6, 118), (x + 65, 64), (x + 14, 135)], "#cc525d")
-            for x, y, color in [
-                (795, 68, "#ffa494"),
-                (sun_x - 139, 156, "#89b5fc"),
-                (width - 580, 72, "#ffae66"),
+
+        if not compact:
+            for position, top, length in [
+                (0.14, 114, 108),
+                (0.23, 86, 76),
+                (0.82, 118, 127),
             ]:
+                x = start + round(span * position)
+                draw.rounded_rectangle(
+                    (x, top, x + length, top + 12),
+                    6,
+                    "#405679" if self.dark else "#ffffff",
+                )
+            for position, top, size in [
+                (0.07, 76, 11),
+                (0.37, 118, 16),
+                (0.77, 60, 13),
+                (0.95, 164, 10),
+            ]:
+                x = start + round(span * position)
                 draw.polygon(
                     [
-                        (x, y - 22),
-                        (x + 5, y - 6),
-                        (x + 20, y),
-                        (x + 5, y + 6),
-                        (x, y + 22),
-                        (x - 5, y + 6),
-                        (x - 20, y),
-                        (x - 5, y - 6),
+                        (x, top - size),
+                        (x + size, top),
+                        (x, top + size),
+                        (x - size, top),
                     ],
-                    color,
+                    disk if self.dark else "#79a4df",
                 )
 
-        with Image.open(ASSETS.parent / "views" / "studio" / "courier.png") as courier:
-            courier.thumbnail((352, 232), Image.Resampling.LANCZOS)
-            self.canvas.paste(courier, (14, 3), courier)
-        left = 361 if compact else 369
-        size = 76 if compact else 87
-        self._line(left + 4, 54, "D A I L Y    F E E D", 26, self.accent, 1)
-        for i, ch in enumerate("朝闻日报"):
-            x = left + i * (size + 10)
-            y = 139 + (5 if i % 2 else -4)
-            self._line(x + 3, y + 6, ch, size, self.card, 4)
-            self._line(x, y, ch, size, self.ink if i < 2 else self.accent, 3)
-
-        w = 276 if compact else 490
-        x = width - MARGIN - w
-        draw.rounded_rectangle((x, 40, x + w, 180), 40, self.card)
-        self._line(
-            x + 30, 83, f"{now:%Y . %m . %d}", 35 if compact else 44, self.ink, 1
+        # Layer smooth arcs beneath the disk, echoing the sunrise logo.
+        colors = (
+            ("#425795", "#315e82", "#254868")
+            if self.dark
+            else ("#b9ccff", "#87dbc9", "#6798db")
         )
-        self._line(x + 31, 141, f"{now:%H:%M}   北京时间", 25, self.muted)
+        for i, color in enumerate(colors):
+            points = []
+            for x in range(start, end, 2):
+                t = (x - start) / span
+                amplitude = math.sin(math.pi * t) ** 1.25
+                wave = math.sin(math.tau * (t * 1.55 + i * 0.32))
+                points.append(
+                    (x, horizon - round(amplitude * (93 - 25 * i + 24 * wave)))
+                )
+            draw.polygon([(start, horizon), *points, (end, horizon)], fill=color)
+
+        x = MARGIN
+        for i, color in enumerate(("#ff996a", "#71cbb5", "#729df0")):
+            left = x + 5 + i * 24
+            draw.ellipse((left, 52, left + 15, 67), color)
+        self._line(x + 92, 59, "D A I L Y    F E E D", 26, self.muted, 1)
+        self._line(x, 143, "朝闻日报", 82 if compact else 91, self.ink, 3)
+
+        w = 254 if compact else 450
+        x = width - MARGIN - w
+        self._line(x, 91, f"{now:%Y . %m . %d}", 38 if compact else 49, self.ink, 1)
+        self._line(
+            x + 2, 157, f"{now:%H:%M}   北京时间", 25 if compact else 28, self.muted
+        )
         if not compact:
-            draw.rounded_rectangle(
-                (x + 315, 72, x + 461, 148), 32, "#38506d" if self.dark else "#ffebc4"
-            )
+            draw.rounded_rectangle((x + 316, 60, x + 450, 124), 32, self.card)
             self._line(
-                x + 340, 109, "星期" + "一二三四五六日"[now.weekday()], 31, self.ink, 1
+                x + 338, 91, "星期" + "一二三四五六日"[now.weekday()], 30, self.ink, 1
             )
 
     def _draw_block(self, block: _Block, x: int, y: int, extra: int) -> int:

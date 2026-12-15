@@ -112,7 +112,7 @@ function layoutPanel(p) {
   return `<div class="group"><div class="row"><h3>天气地区</h3><button class="link" data-column="weather">管理城市</button></div>
  <p>${[p.location, ...p.location.others].map((s) => escape(s.city)).join(" · ")}</p></div>
     <div class="group">${header("日报风格", "theme")}<div class="chips">
-    <button data-theme="dawn" aria-pressed="${p.theme === "dawn"}">☀　云朵晴空</button>
+    <button data-theme="dawn" aria-pressed="${p.theme === "dawn"}">☀　晴空日出</button>
     <button data-theme="night" aria-pressed="${p.theme === "night"}">☾　暮色深蓝</button></div></div>
     <div class="group">${header("每栏最多展示", "limit")}<feed-limit value="${p.limit}" max="${catalog.maxItems}" aria-label="每栏最多展示"></feed-limit>
 <p>可在栏目齿轮中单独调整上限。长栏目自动续栏，天气按城市数展示。</p></div>
