@@ -11,7 +11,9 @@ class ByteCache:
         self.capacity = capacity
         self.max_bytes = max_bytes
         self._size = 0
-        self._items: OrderedDict[str, tuple[asyncio.TimerHandle, bytes]] = OrderedDict()
+        self._items: OrderedDict[str, tuple[asyncio.TimerHandle, bytes, float]] = (
+            OrderedDict()
+        )
 
     def discard(self, key: str) -> None:
         """Release one value and cancel its expiry timer.
@@ -21,7 +23,7 @@ class ByteCache:
         """
         entry = self._items.pop(key, None)
         if entry:
-            timer, data = entry
+            timer, data, _ = entry
             timer.cancel()
             self._size -= len(data)
 
@@ -37,13 +39,14 @@ class ByteCache:
         entry = self._items.get(key)
         if not entry:
             return None
-        timer, data = entry
+        timer, data, ttl = entry
         remaining = timer.when() - asyncio.get_running_loop().time()
         if remaining <= 0:
             self.discard(key)
             return None
         self._items.move_to_end(key)
-        return data, remaining
+        # Rounding a fractional TTL onto the monotonic clock can add a few ULPs.
+        return data, min(ttl, remaining)
 
     def put(self, key: str, data: bytes, ttl: float) -> None:
         """Replace an entry, evicting least recently used values as needed.
@@ -61,7 +64,7 @@ class ByteCache:
         ):
             self.discard(next(iter(self._items)))
         timer = asyncio.get_running_loop().call_later(ttl, self.discard, key)
-        self._items[key] = (timer, data)
+        self._items[key] = (timer, data, ttl)
         self._size += len(data)
 
     def clear(self) -> None:

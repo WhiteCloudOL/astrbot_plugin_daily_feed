@@ -1,5 +1,6 @@
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from daily_feed.cache import ByteCache
 from daily_feed.profiles import Profile
@@ -44,5 +45,12 @@ def test_preview_eviction_accounts_for_bytes_and_expires_idle_entries():
         assert cache.get("large") is None
         await asyncio.sleep(0.05)
         assert not cache._items and cache._size == 0
+
+        # A Windows clock tick can span both calls just before midnight.
+        with patch.object(asyncio.get_running_loop(), "time", return_value=2048.0):
+            ttl = 112.729611
+            cache.put("midnight", b"abc", ttl)
+            assert cache.get("midnight") == (b"abc", ttl)
+            cache.clear()
 
     asyncio.run(run())
