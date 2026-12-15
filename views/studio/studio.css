@@ -1,3 +1,15 @@
+@font-face {
+  font-family: "Daily Yuan";
+  src: url("./fonts/Yuan-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Daily Yuan";
+  src: url("./fonts/Yuan-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
 * {
   box-sizing: border-box;
 }
@@ -28,8 +40,11 @@ body,
 button,
 input {
   font:
-    14px/1.55 "Segoe UI",
+    14px/1.65 "Daily Yuan",
+    "PingFang SC",
     "Microsoft YaHei",
+    "Noto Sans CJK SC",
+    "Source Han Sans SC",
     system-ui,
     sans-serif;
   color: var(--ink);
@@ -69,7 +84,7 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: 23px;
+  font-size: 24px;
   letter-spacing: 1px;
   line-height: 1.25;
 }
@@ -247,10 +262,10 @@ nav [aria-pressed="true"]::after {
 }
 .feed strong {
   display: block;
-  font-size: 15px;
+  font-size: 16px;
 }
 .feed .source {
-  font-size: 12px;
+  font-size: 13px;
 }
 .icon {
   width: 39px;

@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
-from itertools import combinations, groupby
+from itertools import combinations
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -19,6 +19,9 @@ GUTTER = 80
 MARGIN = 60
 HEADER = 288
 FOOTER = 106
+TITLE_SIZE, TITLE_STEP = 32, 46
+DETAIL_SIZE, DETAIL_STEP = 26, 38
+NOTE_SIZE, NOTE_STEP = 24, 40
 
 
 @dataclass
@@ -33,7 +36,9 @@ class _Story:
         return (
             max(
                 112 if self.cover else 0,
-                len(self.title) * 44 + len(self.detail) * 35 + (37 if self.note else 0),
+                len(self.title) * TITLE_STEP
+                + len(self.detail) * DETAIL_STEP
+                + (NOTE_STEP if self.note else 0),
             )
             + 44
         )
@@ -161,26 +166,17 @@ class NewspaperRenderer:
         self.fonts = {}
         self.widths = {}
 
-    def _font(self, cjk: bool, size: int) -> ImageFont.FreeTypeFont:
-        key = (cjk, size)
+    def _font(self, size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+        key = (size, bold)
         if key not in self.fonts:
+            weight = 700 if bold else 400
+            # Use the same glyph advances on hosts with and without libraqm.
             self.fonts[key] = ImageFont.truetype(
-                ASSETS / ("DroidSansFallbackFull.ttf" if cjk else "Roboto-Regular.ttf"),
+                ASSETS / "fonts" / f"LXGW975YuanSC-{weight}W.ttf",
                 size,
+                layout_engine=ImageFont.Layout.BASIC,
             )
         return self.fonts[key]
-
-    @staticmethod
-    def _cjk(char: str) -> bool:
-        return 0x2E80 <= ord(char) <= 0xFFFF
-
-    def _measure(self, text: str, size: int) -> float:
-        length = 0
-        for c in text:
-            if (c, size) not in self.widths:
-                self.widths[c, size] = self._font(self._cjk(c), size).getlength(c)
-            length += self.widths[c, size]
-        return length
 
     def _line(
         self,
@@ -189,52 +185,66 @@ class NewspaperRenderer:
         text: str,
         size: int,
         color: str,
-        bold: int = 0,
+        *,
+        bold: bool = False,
         right: bool = False,
     ):
-        if right:
-            x -= self._measure(text, size)
-        for cjk, chars in groupby(text, self._cjk):
-            run = "".join(chars)
-            font = self._font(cjk, size)
-            self.draw.text(
-                (x, y), run, font=font, fill=color, anchor="lm", stroke_width=bold
-            )
-            x += font.getlength(run)
+        self.draw.text(
+            (x, y),
+            text,
+            font=self._font(size, bold),
+            fill=color,
+            anchor="rm" if right else "lm",
+        )
 
-    def _wrap(self, text: str, size: int, width: int, maximum: int = 2) -> list[str]:
-        lines = []
-        current = ""
+    def _wrap(
+        self, text: str, size: int, width: int, maximum: int, *, bold: bool = False
+    ) -> list[str]:
+        font = self._font(size, bold)
+        widths = self.widths.setdefault((size, bold), {})
+        for char in text + "…":
+            if char not in widths:
+                widths[char] = font.getlength(char)
+
+        # Break at Chinese characters or English words, keeping punctuation,
+        # currency symbols and decimal parts attached to their neighbors.
+        tokens = re.findall(
+            r"[（《【“‘「(]?(?:[¥￥$]?[a-zA-Z0-9]+(?:[.,-][a-zA-Z0-9]+)*|.)[，。？！：；、）】》”’」.,!?;:%)]*",
+            text,
+        )
+        lines = [[]]
         used = 0
-        for c in text:
-            advance = self._measure(c, size)
-            if used + advance > width:
-                if len(lines) + 1 == maximum:
-                    while current and self._measure(current + "…", size) > width:
-                        current = current[:-1]
-                    current += "…"
+        for token in tokens:
+            length = sum(widths[c] for c in token)
+            # Only break inside a word when it cannot fit on an empty line.
+            for part in [token] if length <= width else token:
+                if not lines[-1] and part.isspace():
+                    continue
+                advance = length if part == token else widths[part]
+                if used + advance > width:
+                    if len(lines) == maximum:
+                        tail = "".join(lines[-1]).rstrip()
+                        while tail and font.getlength(tail + "…") > width:
+                            tail = tail[:-1]
+                        lines[-1] = [tail.rstrip() + "…"]
+                        return ["".join(line).rstrip() for line in lines]
+                    lines.append([])
+                    used = 0
+                    if part.isspace():
+                        continue
+                lines[-1].append(part)
+                used += advance
+
+        # Avoid a final line with only a character or two.
+        if len(lines) > 1:
+            while len(lines[-2]) > 1 and used < width * 0.22:
+                part = lines[-2][-1]
+                advance = sum(widths[c] for c in part)
+                if used + advance > width * 0.55:
                     break
-                carry = (
-                    current[-1:]
-                    if c in "，。？！：；、）】》”" or current[-1:] in "（《【“"
-                    else ""
-                )
-                if (
-                    c.isascii()
-                    and c.isalnum()
-                    and (word := re.search(r"[A-Za-z0-9]{1,14}$", current))
-                ):
-                    carry = word.group()
-                lines.append(current[: len(current) - len(carry)].rstrip())
-                current = carry
-                used = self._measure(carry, size)
-            current += c
-            used += advance
-        if lines and len(current) < 5 and len(lines[-1]) > 8:
-            current = lines[-1][-5:] + current
-            lines[-1] = lines[-1][:-5]
-        lines.append(current.rstrip())
-        return lines
+                lines[-1].insert(0, lines[-2].pop())
+                used += advance
+        return ["".join(line).strip() for line in lines]
 
     def _masthead(self, now: datetime, width: int):
         draw = self.draw
@@ -326,19 +336,26 @@ class NewspaperRenderer:
         for i, color in enumerate(("#ff996a", "#71cbb5", "#729df0")):
             left = x + 5 + i * 24
             draw.ellipse((left, 52, left + 15, 67), color)
-        self._line(x + 92, 59, "D A I L Y    F E E D", 26, self.muted, 1)
-        self._line(x, 143, "朝闻日报", 82 if compact else 91, self.ink, 3)
+        self._line(x + 92, 59, "D A I L Y    F E E D", 26, self.muted, bold=True)
+        self._line(x, 143, "朝闻日报", 82 if compact else 91, self.ink, bold=True)
 
         w = 254 if compact else 450
         x = width - MARGIN - w
-        self._line(x, 91, f"{now:%Y . %m . %d}", 38 if compact else 49, self.ink, 1)
+        self._line(
+            x, 91, f"{now:%Y . %m . %d}", 38 if compact else 49, self.ink, bold=True
+        )
         self._line(
             x + 2, 157, f"{now:%H:%M}   北京时间", 25 if compact else 28, self.muted
         )
         if not compact:
             draw.rounded_rectangle((x + 316, 60, x + 450, 124), 32, self.card)
             self._line(
-                x + 338, 91, "星期" + "一二三四五六日"[now.weekday()], 30, self.ink, 1
+                x + 338,
+                91,
+                "星期" + "一二三四五六日"[now.weekday()],
+                30,
+                self.ink,
+                bold=True,
             )
 
     def _draw_block(self, block: _Block, x: int, y: int, extra: int) -> int:
@@ -376,7 +393,7 @@ class NewspaperRenderer:
             self.draw.ellipse((x - 5, y - 4, x + 55, y + 56), "#ffffff")
             symbol = icon.resize((42, 42), Image.Resampling.LANCZOS)
             self.canvas.paste(symbol, (x + 4, y + 5), symbol)
-        self._line(x + 72, y + 24, name, 39, "#273650", 1)
+        self._line(x + 72, y + 24, name, 39, "#273650", bold=True)
         self._line(x + COLUMN, y + 26, source, 24, "#485879", right=True)
         y += 72
         for i, row in enumerate(block.stories):
@@ -393,20 +410,20 @@ class NewspaperRenderer:
                     self.cover_mask,
                 )
             for line in row.title:
-                self._line(x, y + 21, line, 32, self.ink, 0)
-                y += 44
+                self._line(x, y + 22, line, TITLE_SIZE, self.ink, bold=True)
+                y += TITLE_STEP
             for line in row.detail:
-                self._line(x, y + 23, line, 25, self.muted)
-                y += 35
+                self._line(x, y + 23, line, DETAIL_SIZE, self.muted)
+                y += DETAIL_STEP
             if row.note:
                 self._line(
                     x,
                     y + 24,
                     row.note,
-                    24,
+                    NOTE_SIZE,
                     self.accent if block.key in {"steam", "epic"} else self.muted,
                 )
-                y += 37
+                y += NOTE_STEP
             y = top + row.height - 44 + 22 + extra - extra // 2
         return y + 40
 
@@ -442,16 +459,16 @@ class NewspaperRenderer:
                 available = COLUMN - 220 if cover else COLUMN
                 rows.append(
                     _Story(
-                        self._wrap(item.title, 32, available, 3),
+                        self._wrap(item.title, TITLE_SIZE, available, 3, bold=True),
                         self._wrap(
                             item.detail,
-                            25,
+                            DETAIL_SIZE,
                             available,
                             4 if section.key in {"ai", "digital"} else 3,
                         )
                         if item.detail
                         else [],
-                        self._wrap(item.note, 24, available, 1)[0],
+                        self._wrap(item.note, NOTE_SIZE, available, 1)[0],
                         cover,
                     )
                 )
@@ -508,7 +525,7 @@ class NewspaperRenderer:
                 y = self._draw_block(block, 28, y, extra)
             finish_strip(x - 28, HEADER - 20)
         start_strip(width, FOOTER)
-        self._line(MARGIN, 41, "朝闻日报    /    DAILY FEED", 24, self.muted, 1)
+        self._line(MARGIN, 41, "朝闻日报    /    DAILY FEED", 24, self.muted, bold=True)
         for index, color in enumerate(
             ["#ffa792", "#ffcf6d", "#86d9be", "#83b8fa", "#b7a3ed"]
         ):

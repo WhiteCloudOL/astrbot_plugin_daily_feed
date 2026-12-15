@@ -15,7 +15,7 @@ from daily_feed.profiles import (
 )
 from daily_feed.providers.covers import attach_covers
 from daily_feed.providers.press import parse_aihot
-from daily_feed.rendering.newspaper import _Block, _columns, _Story
+from daily_feed.rendering.newspaper import NewspaperRenderer, _Block, _columns, _Story
 from daily_feed.service import FeedService
 
 NOW = datetime(2026, 1, 2, 12, tzinfo=CST)
@@ -172,3 +172,19 @@ def test_continuation_columns_preserve_every_story_in_reading_order():
         for block in col
         for row in block.stories
     ] == [(key, [str(i)]) for key, n in [("news", 20), ("ai", 13)] for i in range(n)]
+
+
+def test_mixed_headlines_keep_prices_and_words_in_the_available_width():
+    renderer = NewspaperRenderer("dawn")
+    for bold in (True, False):
+        font = renderer._font(32, bold)
+        missing = bytes(font.getmask(chr(0x10FFFF)))
+        for char in "朝闻日报漢字Apple19¥°℃…":
+            glyph = bytes(font.getmask(char))
+            assert glyph and glyph != missing
+        title = "今日特惠 Steam Deck 仅售 ¥123.45，游戏掌机上新"
+        lines = renderer._wrap(title, 32, 265, 5, bold=bold)
+        assert "".join(lines).replace(" ", "") == title.replace(" ", "")
+        assert all(font.getlength(line) <= 265 for line in lines)
+        assert any("¥123.45，" in line for line in lines)
+        assert any("Steam" in line for line in lines)

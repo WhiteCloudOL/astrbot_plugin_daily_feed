@@ -126,7 +126,7 @@ class Profile(BaseModel):
     games: list[str] = Field(
         default_factory=lambda: list(GAMES)[:3], min_length=1, max_length=len(GAMES)
     )
-    limit: int = Field(default=4, ge=1, le=MAX_ITEMS)
+    limit: int = Field(default=6, ge=1, le=MAX_ITEMS)
     theme: Literal["dawn", "night"] = "dawn"
     enabled: bool = False
     schedules: list[Schedule] = Field(

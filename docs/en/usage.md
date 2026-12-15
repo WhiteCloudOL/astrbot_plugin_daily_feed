@@ -2,6 +2,8 @@
 
 Install the [plugin repository](https://github.com/WhiteCloudOL/astrbot_plugin_daily_feed) on AstrBot 4.30 or newer. Open **Extensions → 朝闻日报** or open the view from the plugin details. The editor uses Chinese labels. No API keys or cookies are required.
 
+The PNG renderer uses bundled regular and bold LXGW 975 Yuan SC fonts for Chinese and English on Linux, Windows and macOS. No system font installation or font download is required. The editor uses local web subsets and falls back to browser fonts for uncommon characters in dynamic content.
+
 ## Choose a profile
 
 **默认设置** controls every field that a session inherits. Use `/sid` in the destination chat and paste the full platform-qualified ID into **添加会话**. A group on a different platform can have the same numeric ID and a different profile. Labels stay in the editor.
@@ -18,7 +20,7 @@ Select the gear on **本地天气** or open **地区与版式 → 管理城市**
 
 ![Multiple cities](../images/weather-dialog.png)
 
-The other gears control entry counts, summaries, keywords and source-specific filters. Separate keywords with spaces or commas. Any included term matches and exclusions take priority. Select AIHOT highlights, product categories, price and discount limits, upcoming giveaways or a minimum video view count. Hardware, game and video sections can show thumbnails. **地区与版式** offers **晴空日出** (light) and **暮色深蓝** (night). Under **每栏最多展示**, drag the slider or use the arrow keys to set a shared cap of 1–20 items per section. The default is four. Use a section’s own slider to override this cap. Click **跟随统一设置** to use the shared value again.
+The other gears control entry counts, summaries, keywords and source-specific filters. Separate keywords with spaces or commas. Any included term matches and exclusions take priority. Select AIHOT highlights, product categories, price and discount limits, upcoming giveaways or a minimum video view count. Hardware, game and video sections can show thumbnails. **地区与版式** offers **晴空日出** (light) and **暮色深蓝** (night). Under **每栏最多展示**, drag the slider or use the arrow keys to set a shared cap of 1–20 items per section. New installations default to six items. Updates keep saved limits. Use a section’s own slider to override this cap. Click **跟随统一设置** to use the shared value again.
 
 Filtering can leave fewer items. Long sections flow into adjacent columns marked **续**. Long titles and summaries still use an ellipsis. Large editions scale down to keep a single landscape PNG. Click **放大** to inspect the image.
 
