@@ -1,0 +1,20 @@
+{
+  "request_timeout": {
+    "type": "int",
+    "description": "单次请求超时（秒）",
+    "default": 10,
+    "hint": "范围 3–30。超时仅影响对应来源。栏目、地区与推送请在扩展功能 → 朝闻日报中设置。"
+  },
+  "cache_ttl": {
+    "type": "int",
+    "description": "信息源缓存（秒）",
+    "default": 300,
+    "hint": "范围 60–1800。查询和预览共享缓存，跨日及优惠到期时重新判断有效性。"
+  },
+  "scheduler_interval": {
+    "type": "int",
+    "description": "推送检查间隔（秒）",
+    "default": 30,
+    "hint": "范围 15–120。计划时间后的 15 分钟内补发未成功的目标。"
+  }
+}

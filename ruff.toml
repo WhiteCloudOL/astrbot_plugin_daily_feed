@@ -1,0 +1,9 @@
+target-version = "py312"
+line-length = 88
+
+[lint]
+select = ["F", "W", "E", "ASYNC", "C4", "Q", "I", "UP"]
+ignore = ["E501", "ASYNC109", "ASYNC230", "ASYNC240"]
+
+[lint.isort]
+known-first-party = ["daily_feed"]

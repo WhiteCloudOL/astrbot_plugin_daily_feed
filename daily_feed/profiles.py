@@ -1,0 +1,137 @@
+"""Persist the editable edition independently from AstrBot's advanced settings."""
+
+from datetime import datetime
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .catalog import COLUMNS, GAMES, PROVINCES
+
+
+class Schedule(BaseModel):
+    """A weekly recurrence in China Standard Time."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    time: str = Field(default="08:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    days: list[int] = Field(
+        default_factory=lambda: list(range(7)), min_length=1, max_length=7
+    )
+
+    @field_validator("days")
+    @classmethod
+    def _weekdays(cls, days):
+        if not set(days) <= set(range(7)):
+            raise ValueError("请选择有效的星期。")
+        return sorted(set(days))
+
+    def due(self, now: datetime) -> bool:
+        """Check today's delivery window.
+
+        Args:
+            now: Current time in UTC+8.
+
+        Returns:
+            Whether this issue is due, including retries.
+        """
+        hour, minute = map(int, self.time.split(":"))
+        return (
+            now.weekday() in self.days
+            and 0 <= (now.hour - hour) * 60 + now.minute - minute < 15
+        )
+
+
+class Location(BaseModel):
+    """Station names stay stable when the NMC rotates station identifiers."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    province: str = "ABJ"
+    city: str = Field(default="北京", min_length=1, max_length=40)
+
+    @field_validator("province")
+    @classmethod
+    def _province(cls, value):
+        if value not in PROVINCES:
+            raise ValueError("请重新选择省份。")
+        return value
+
+
+class Profile(BaseModel):
+    """Settings shared by manual and scheduled editions."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    modules: list[str] = Field(
+        default_factory=lambda: ["weather", "news", "ai", "steam", "epic", "games"],
+        min_length=1,
+        max_length=len(COLUMNS),
+    )
+    location: Location = Field(default_factory=Location)
+    games: list[str] = Field(
+        default_factory=lambda: list(GAMES)[:3], min_length=1, max_length=len(GAMES)
+    )
+    limit: int = Field(default=4, ge=1, le=6)
+    theme: Literal["dawn", "night"] = "dawn"
+    enabled: bool = False
+    schedules: list[Schedule] = Field(
+        default_factory=lambda: [Schedule()], min_length=1, max_length=8
+    )
+
+    @field_validator("modules", "games")
+    @classmethod
+    def _valid_list(cls, value, info):
+        catalog = GAMES if info.field_name == "games" else COLUMNS
+        if len(set(value)) != len(value) or not set(value) <= catalog.keys():
+            raise ValueError("请检查栏目和游戏选择。")
+        return value
+
+
+class Session(BaseModel):
+    """Store only overridden fields so later default edits propagate."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    target: str = Field(
+        max_length=512,
+        pattern=r"^[^:\s]+:(GroupMessage|FriendMessage|OtherMessage):\S+$",
+    )
+    label: str = Field(default="", max_length=40)
+    overrides: dict = Field(default_factory=dict)
+
+    def resolve(self, defaults: Profile) -> Profile:
+        """Merge explicit fields over current defaults.
+
+        Args:
+            defaults: Bot-wide profile.
+
+        Returns:
+            A validated profile, including any explicit False values.
+        """
+        return Profile.model_validate(defaults.model_dump() | self.overrides)
+
+
+class Settings(BaseModel):
+    """Configuration stored in StarTools' private plugin data directory."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    defaults: Profile = Field(default_factory=Profile)
+    sessions: list[Session] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode="after")
+    def _check_sessions(self) -> Self:
+        if len({s.target for s in self.sessions}) != len(self.sessions):
+            raise ValueError("会话重复，请检查 UMO。")
+        for session in self.sessions:
+            session.resolve(self.defaults)
+        return self
+
+    def for_target(self, target: str) -> Profile:
+        """Resolve a platform-specific UMO for a manual request.
+
+        Args:
+            target: Full unified message origin.
+
+        Returns:
+            Session profile or the current default.
+        """
+        return next(
+            (s.resolve(self.defaults) for s in self.sessions if s.target == target),
+            self.defaults,
+        )

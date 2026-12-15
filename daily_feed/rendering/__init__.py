@@ -1,0 +1,1 @@
+"""Single-image newspaper layout."""

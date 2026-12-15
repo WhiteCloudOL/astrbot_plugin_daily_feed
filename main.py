@@ -1,0 +1,89 @@
+"""AstrBot integration for Daily Feed."""
+
+import asyncio
+from contextlib import suppress
+from datetime import datetime
+from pathlib import Path
+
+from astrbot.api import AstrBotConfig
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
+from astrbot.api.message_components import Image
+from astrbot.api.star import Context, Star, StarTools
+
+from .daily_feed.delivery import DeliveryScheduler
+from .daily_feed.models import CST
+from .daily_feed.providers.client import FeedClient
+from .daily_feed.report import ReportBuilder
+from .daily_feed.service import FeedService
+from .daily_feed.web import StudioController
+
+PLUGIN_NAME = "astrbot_plugin_daily_feed"
+
+
+class DailyFeedPlugin(Star):
+    """Provide the same image edition to chat, scheduled sessions and the studio."""
+
+    def __init__(self, context: Context, config: AstrBotConfig):
+        super().__init__(context)
+        root = Path(StarTools.get_data_dir(PLUGIN_NAME))
+        self.interval = max(15, min(120, int(config.get("scheduler_interval", 30))))
+        self.client = FeedClient(
+            max(3, min(30, int(config.get("request_timeout", 10)))),
+            max(60, min(1800, int(config.get("cache_ttl", 300)))),
+        )
+        self.reports = ReportBuilder(FeedService(self.client))
+        self.studio = StudioController(root / "settings.json", self.reports)
+        self.scheduler = DeliveryScheduler(
+            root / "delivery_state.json", self.reports, self._send
+        )
+        self.task: asyncio.Task | None = None
+        for name, callback, methods in [
+            ("settings", self.studio.settings_view, ["GET", "POST"]),
+            ("cities", self.studio.cities_view, ["GET"]),
+            ("preview", self.studio.preview_view, ["POST"]),
+        ]:
+            context.register_web_api(
+                f"/{PLUGIN_NAME}/{name}", callback, methods, f"Daily Feed {name}"
+            )
+
+    @filter.command("日报", alias={"朝闻日报", "dai", "AI日报"})
+    async def daily_report(self, event: AstrMessageEvent):
+        """生成当前会话的单图日报。
+
+        Args:
+            event: Incoming command with a platform-qualified session ID.
+
+        Yields:
+            One image component, with no additional text.
+        """
+        profile = self.studio.settings.for_target(event.unified_msg_origin)
+        png = await self.reports.build(profile)
+        yield event.chain_result([Image.fromBytes(png)])
+
+    async def _send(self, target: str, png: bytes) -> bool:
+        return await self.context.send_message(
+            target, MessageChain([Image.fromBytes(png)])
+        )
+
+    async def initialize(self) -> None:
+        """Start the scheduler on initial load and hot reload."""
+        self.task = asyncio.create_task(self._run(), name="daily-feed-scheduler")
+
+    async def _run(self) -> None:
+        while True:
+            try:
+                if self.context.platform_manager.get_insts():
+                    await self.scheduler.dispatch(
+                        self.studio.settings, datetime.now(CST)
+                    )
+            except Exception:
+                self.logger.exception("Daily scheduling failed")
+            await asyncio.sleep(self.interval)
+
+    async def terminate(self) -> None:
+        """Stop delivery before closing the shared connection pool."""
+        if self.task:
+            self.task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.task
+        await self.client.close()
