@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from .catalog import GAMES, PROVINCES
 from .models import FeedItem, FeedSection
-from .profiles import ColumnOptions, Profile, Station
+from .profiles import MAX_ITEMS, ColumnOptions, Profile, Station
 from .providers.client import FeedClient
 from .providers.entertainment import parse_announcements, parse_popular, parse_timeline
 from .providers.press import (
@@ -84,7 +84,7 @@ class FeedService:
             else [
                 (
                     name,
-                    f"https://bbs-api.miyoushe.com/post/api/getNewsList?gids={GAMES[name]}&type=1&page_size=10",
+                    f"https://bbs-api.miyoushe.com/post/api/getNewsList?gids={GAMES[name]}&type=1&page_size={MAX_ITEMS}",
                 )
                 for name in profile.games
             ]

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from .catalog import COLUMNS, GAMES, PROVINCES
 from .platforms import QQ_PLATFORMS, can_deliver, validate_destination
-from .profiles import ColumnOptions, Profile, Settings
+from .profiles import MAX_ITEMS, ColumnOptions, Profile, Settings
 from .report import ReportBuilder
 from .storage import save_json
 
@@ -99,6 +99,7 @@ class StudioController:
                     if value in QQ_PLATFORMS
                 },
                 "columns": COLUMNS,
+                "maxItems": MAX_ITEMS,
                 "initialOptions": ColumnOptions().model_dump(),
                 "games": list(GAMES),
                 "provinces": PROVINCES,

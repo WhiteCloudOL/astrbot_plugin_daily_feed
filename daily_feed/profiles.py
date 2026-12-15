@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .catalog import COLUMNS, GAMES, PROVINCES
 
+MAX_ITEMS = 20
+
 
 class Schedule(BaseModel):
     """A weekly recurrence in China Standard Time."""
@@ -72,7 +74,7 @@ class ColumnOptions(BaseModel):
     """Optional refinements applied before the final per-section cut."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    limit: int = Field(default=0, ge=0, le=6)
+    limit: int = Field(default=0, ge=0, le=MAX_ITEMS)
     detail: bool = True
     covers: bool = True
     include: str = Field(default="", max_length=120)
@@ -124,7 +126,7 @@ class Profile(BaseModel):
     games: list[str] = Field(
         default_factory=lambda: list(GAMES)[:3], min_length=1, max_length=len(GAMES)
     )
-    limit: int = Field(default=4, ge=1, le=6)
+    limit: int = Field(default=4, ge=1, le=MAX_ITEMS)
     theme: Literal["dawn", "night"] = "dawn"
     enabled: bool = False
     schedules: list[Schedule] = Field(

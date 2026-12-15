@@ -15,6 +15,7 @@ from daily_feed.profiles import (
 )
 from daily_feed.providers.covers import attach_covers
 from daily_feed.providers.press import parse_aihot
+from daily_feed.rendering.newspaper import _Block, _columns, _Story
 from daily_feed.service import FeedService
 
 NOW = datetime(2026, 1, 2, 12, tzinfo=CST)
@@ -148,3 +149,26 @@ def test_covers_ignore_untrusted_hosts_and_disabled_columns():
     )
     assert client.requests == [good] and sections[0].items[0].cover == b"thumbnail"
     assert not sections[0].items[1].cover and not sections[1].items[0].cover
+
+
+def test_continuation_columns_preserve_every_story_in_reading_order():
+    profile = Profile(
+        modules=["news", "ai"], limit=20, options={"ai": ColumnOptions(limit=13)}
+    )
+    blocks = []
+    for key, limit in [("news", profile.limit), ("ai", profile.options["ai"].limit)]:
+        stories = [
+            _Story([str(i)], ["summary"] * (1 + i % 3), "source", None)
+            for i in range(limit)
+        ]
+        blocks.append(_Block(key, stories))
+
+    columns = _columns(blocks)
+    assert len(columns) > 2
+    assert any(col[0].continued for col in columns)
+    assert [
+        (block.key, row.title)
+        for col in columns
+        for block in col
+        for row in block.stories
+    ] == [(key, [str(i)]) for key, n in [("news", 20), ("ai", 13)] for i in range(n)]

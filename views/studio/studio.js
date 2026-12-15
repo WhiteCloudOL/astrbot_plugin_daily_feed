@@ -112,9 +112,10 @@ function layoutPanel(p) {
   return `<div class="group"><div class="row"><h3>天气地区</h3><button class="link" data-column="weather">管理城市</button></div>
  <p>${[p.location, ...p.location.others].map((s) => escape(s.city)).join(" · ")}</p></div>
     <div class="group">${header("日报风格", "theme")}<div class="chips">
-    <button data-theme="dawn" aria-pressed="${p.theme === "dawn"}">☀　晨光米白</button>
+    <button data-theme="dawn" aria-pressed="${p.theme === "dawn"}">☀　云朵晴空</button>
     <button data-theme="night" aria-pressed="${p.theme === "night"}">☾　暮色深蓝</button></div></div>
-    <div class="group">${header("每栏最多展示", "limit")}<div class="chips">${[1, 2, 3, 4, 5, 6].map((n) => `<button data-limit="${n}" aria-pressed="${p.limit === n}">${n} 条</button>`).join("")}</div></div>
+    <div class="group">${header("每栏最多展示", "limit")}<feed-limit value="${p.limit}" max="${catalog.maxItems}" aria-label="每栏最多展示"></feed-limit>
+<p>可在栏目齿轮中单独调整上限。长栏目自动续栏，天气按城市数展示。</p></div>
     <div class="group">${header("关注的二游", "games")}<div class="chips">${catalog.games.map((game) => `<button data-game="${escape(game)}" aria-pressed="${p.games.includes(game)}">${escape(game)}</button>`).join("")}</div>
     <p>${p.modules.includes("games") ? "优先展示各游戏最新公告。" : "二游公告已关闭，开启后生效。"}</p></div>`;
 }
@@ -295,7 +296,6 @@ panel.onclick = (event) => {
   }
   if ("game" in d) return toggleList("games", d.game);
   if ("theme" in d) return setField("theme", d.theme);
-  if ("limit" in d) return setField("limit", Number(d.limit));
 
   if ("day" in d) {
     const day = Number(d.day),
@@ -314,6 +314,13 @@ panel.onclick = (event) => {
 };
 
 panel.onchange = ({ target }) => {
+  if (target.matches("feed-limit")) {
+    setField("limit", target.value);
+    panel
+      .querySelector("feed-limit [role=slider]")
+      .focus({ preventScroll: true });
+    return;
+  }
   if ("time" in target.dataset) {
     const slots = structuredClone(resolved().schedules);
     const selected = slots[target.dataset.time];

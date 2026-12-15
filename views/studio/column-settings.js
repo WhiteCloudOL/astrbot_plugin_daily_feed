@@ -141,10 +141,9 @@ export function editColumn(key, catalog, profile, save) {
         ),
       );
     sections.push(
-      group(
-        "展示条数",
-        pick("limit", [0, 1, 2, 3, 4, 5, 6], ["统一", 1, 2, 3, 4, 5, 6]),
-      ),
+      `<div class="group"><h3>最多展示</h3>
+      <feed-limit value="${draft.limit}" max="${catalog.maxItems}" inherit="${profile.limit}" aria-label="${esc(catalog.columns[key][0])}最多展示"></feed-limit>
+      <p>实际条数取决于来源更新和筛选结果。</p></div>`,
     );
   }
   const hasImages = [
@@ -171,6 +170,9 @@ export function editColumn(key, catalog, profile, save) {
   modal.innerHTML = `<div class="row"><div class="brand">${icon(key)}<h2>${esc(catalog.columns[key][0])}设置</h2></div><button class="link" data-reset>恢复默认</button></div>
  ${sections.join("")}<p role="alert"></p><div class="actions modal-actions"><button data-cancel>取消</button><button data-apply class="primary">应用设置</button></div>`;
   const alert = modal.querySelector("[role=alert]");
+  modal.onchange = (e) => {
+    if (e.target.matches("feed-limit")) draft.limit = e.target.value;
+  };
   modal.oninput = (e) => {
     if (e.target.dataset.text) draft[e.target.dataset.text] = e.target.value;
   };

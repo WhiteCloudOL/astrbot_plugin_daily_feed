@@ -164,6 +164,80 @@ class FeedPicker extends HTMLElement {
 }
 customElements.define("feed-picker", FeedPicker);
 
+class FeedLimit extends HTMLElement {
+  connectedCallback() {
+    const max = Number(this.getAttribute("max"));
+    const inherited = Number(this.getAttribute("inherit"));
+    this.value = Number(this.getAttribute("value"));
+    this.innerHTML = `<div class="row limit-toolbar">
+      ${inherited ? '<button type="button" class="inherit-limit">跟随统一设置</button>' : "<span>统一上限</span>"}
+      <strong></strong></div>
+      <div class="limit-track" tabindex="0" role="slider" aria-valuemin="1" aria-valuemax="${max}">
+        <div class="limit-rail"><i></i></div>
+      </div>
+      <div class="limit-scale" aria-hidden="true">${[1, 5, 10, 15, max].map((n) => `<span style="left:${((n - 1) * 100) / (max - 1)}%">${n}</span>`).join("")}</div>`;
+    const track = this.querySelector(".limit-track");
+    const reset = this.querySelector("button");
+    track.setAttribute("aria-label", this.getAttribute("aria-label"));
+    const paint = (next) => {
+      const n = next || inherited;
+      this.style.setProperty("--level", ((n - 1) * 100) / (max - 1) + "%");
+      this.querySelector("strong").textContent = n + " 条";
+      reset?.setAttribute("aria-pressed", next === 0);
+      track.setAttribute("aria-valuenow", n);
+      track.setAttribute(
+        "aria-valuetext",
+        (next ? "" : "跟随统一设置，") + n + " 条",
+      );
+    };
+    const commit = (next) => {
+      paint(next);
+      if (next === this.value) return;
+      this.value = next;
+      this.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    paint(this.value);
+    if (reset) reset.onclick = () => commit(this.value ? 0 : inherited);
+    const position = (e) => {
+      const rect = track.getBoundingClientRect();
+      const fraction = Math.min(
+        1,
+        Math.max(0, (e.clientX - rect.left) / rect.width),
+      );
+      return 1 + Math.round(fraction * (max - 1));
+    };
+    track.onpointerdown = (e) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      track.setPointerCapture(e.pointerId);
+      paint(position(e));
+    };
+    track.onpointermove = (e) => {
+      if (track.hasPointerCapture(e.pointerId)) paint(position(e));
+    };
+    track.onpointerup = (e) => {
+      if (track.hasPointerCapture(e.pointerId)) commit(position(e));
+    };
+    track.onlostpointercapture = () => paint(this.value);
+    track.onkeydown = (e) => {
+      const n = this.value || inherited;
+      const values = {
+        ArrowLeft: n - 1,
+        ArrowDown: n - 1,
+        ArrowRight: n + 1,
+        ArrowUp: n + 1,
+        PageDown: n - 5,
+        PageUp: n + 5,
+        Home: 1,
+        End: max,
+      };
+      if (!Object.hasOwn(values, e.key)) return;
+      e.preventDefault();
+      commit(Math.min(max, Math.max(1, values[e.key])));
+    };
+  }
+}
+customElements.define("feed-limit", FeedLimit);
+
 class FeedModal extends HTMLElement {
   connectedCallback() {
     this.setAttribute("role", "dialog");
@@ -173,7 +247,9 @@ class FeedModal extends HTMLElement {
       if (e.key === "Escape" && !this.busy) this.close();
       if (e.key === "Tab") {
         const items = [
-          ...this.querySelectorAll("button:enabled,input:enabled"),
+          ...this.querySelectorAll(
+            "button:enabled,input:enabled,[role=slider]",
+          ),
         ].filter((el) => el.offsetWidth);
         if (!items.length) return;
         if (e.shiftKey && document.activeElement === items[0]) {
