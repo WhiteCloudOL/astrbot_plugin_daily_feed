@@ -33,7 +33,9 @@
 
 ![版式和统一上限](../images/layout.png)
 
-[Steam 独立上限](../images/steam-settings.png)
+Steam 特惠卡片用色块显示降幅，突出到手价，原价加删除线。下方显示立省金额和商店提供的截止时间（北京时间）。可在齿轮中分别关闭封面、原价与立省金额、折扣价与截止时间。缺少封面时标题和价格会自动占满卡片宽度。
+
+[Steam 特惠样图](../images/steam.jpg) · [Steam 独立上限](../images/steam-settings.png)
 
 ## 推送名单和会话设置
 

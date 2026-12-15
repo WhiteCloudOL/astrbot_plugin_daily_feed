@@ -1,7 +1,7 @@
 name: astrbot_plugin_daily_feed
 display_name: 朝闻日报
 desc: 自选多城市天气、要闻、AI、数码、游戏等 13 个栏目，合成一张横版图文日报。支持按会话设置、黑白名单、手动和定时推送。
-version: v2.4.0
+version: v2.4.1
 author: 清蒸云鸭
 license: AGPL-3.0
 repo: https://github.com/WhiteCloudOL/astrbot_plugin_daily_feed

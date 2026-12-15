@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from ..catalog import COLUMNS
 from ..models import FeedSection
+from .steam import COVER_SIZE, render_steam
 from .weather import render_weather
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
@@ -403,7 +404,7 @@ class NewspaperRenderer:
                     y + 24,
                     row.note,
                     NOTE_SIZE,
-                    self.accent if block.key in {"steam", "epic"} else self.muted,
+                    self.accent if block.key == "epic" else self.muted,
                 )
                 y += NOTE_STEP
             y = top + row.height - 44 + 22 + extra - extra // 2
@@ -437,11 +438,17 @@ class NewspaperRenderer:
                                 original.draft("RGB", (396, 224))
                                 cover = ImageOps.fit(
                                     original.convert("RGB"),
-                                    (198, 112),
+                                    COVER_SIZE if item.steam else (198, 112),
                                     method=Image.Resampling.LANCZOS,
                                 )
                     except (OSError, ValueError, Image.DecompressionBombError):
                         cover = None
+                if item.steam:
+                    card = render_steam(
+                        item, cover, COLUMN, self.dark, self._font, self._wrap
+                    )
+                    rows.append(_Story([], [], "", card))
+                    continue
                 available = COLUMN - cover.width - 22 if cover else COLUMN
                 rows.append(
                     _Story(

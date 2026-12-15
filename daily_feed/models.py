@@ -20,6 +20,15 @@ class WeatherCard:
 
 
 @dataclass(frozen=True)
+class SteamDeal:
+    price: str
+    original: str
+    savings: str
+    discount: str
+    deadline: str
+
+
+@dataclass(frozen=True)
 class FeedItem:
     title: str
     note: str = ""
@@ -28,6 +37,7 @@ class FeedItem:
     cover: bytes = b""
     article_url: str = ""
     weather: WeatherCard | None = None
+    steam: SteamDeal | None = None
 
 
 @dataclass

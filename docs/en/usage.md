@@ -30,7 +30,9 @@ Filtering can leave fewer items. Long sections flow into adjacent columns marked
 
 Identical concurrent previews share one render. Previews expire after at most five minutes, limited by the source cache lifetime and midnight in China. The browser stores up to three previews and the plugin stores up to five in memory within 12 MiB. Delivery images are created separately and released after use without writing files.
 
-[Steam filters](../images/steam-settings.png) · [Shared limit](../images/layout.png)
+Steam cards highlight the discount and sale price, with the original price struck through. Savings and the deadline in UTC+8 appear below when available. The section gear controls covers, original price and savings, and sale price and deadline. Text expands to the full card width when artwork is missing.
+
+[Steam offers](../images/steam.jpg) · [Steam filters](../images/steam-settings.png) · [Shared limit](../images/layout.png)
 
 ## Manage recipients and send now
 

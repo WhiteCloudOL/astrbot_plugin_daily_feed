@@ -45,7 +45,16 @@ def test_steam_uses_fen_and_rejects_other_regions_and_expired_deals():
             ]
         }
     }
-    assert [i.note for i in parse_steam(data, NOW)] == ["¥6.99   -30%"]
+    items = parse_steam(data, NOW)
+    assert [i.note for i in items] == ["¥6.99   -30%"]
+    deal = items[0].steam
+    assert deal.price == "¥6.99" and deal.original == "¥9.99"
+    assert deal.savings == "¥3" and deal.discount == "-30%" and not deal.deadline
+    data["specials"]["items"] = [
+        sale | {"discount_expiration": 10**22},
+        sale | {"discount_expiration": NOW.timestamp() + 3600},
+    ]
+    assert [item.steam.deadline for item in parse_steam(data, NOW)] == ["01/02 01:05"]
 
 
 def test_epic_requires_both_zero_price_and_active_window():

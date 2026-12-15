@@ -1,7 +1,11 @@
 from datetime import datetime
 
-from ..models import CST, FeedItem, normalize_title
+from ..models import CST, FeedItem, SteamDeal, normalize_title
 from ..profiles import ColumnOptions
+
+
+def _yuan(fen: int) -> str:
+    return f"¥{fen // 100}.{fen % 100:02d}".removesuffix(".00")
 
 
 def parse_steam(
@@ -20,6 +24,7 @@ def parse_steam(
     options = options or ColumnOptions()
     result = []
     for game in data["specials"]["items"]:
+        original = game.get("original_price")
         price = game.get("final_price")
         pct = game.get("discount_percent", 0)
         end = game.get("discount_expiration") or 0
@@ -27,34 +32,43 @@ def parse_steam(
             game.get("currency") != "CNY"
             or not game.get("discounted")
             or not isinstance(price, int)
-            or not 0 <= price < game.get("original_price", 0)
+            or not isinstance(original, int)
+            or not 0 <= price < original
+            or not isinstance(pct, int)
+            or not isinstance(end, (int, float))
             or not 0 < pct <= 100
             or pct < options.discount
             or (options.price and price > options.price * 100)
             or (end and end <= now.timestamp())
         ):
             continue
-        money = f"{price // 100}.{price % 100:02d}".removesuffix(".00")
-        deadline = (
-            datetime.fromtimestamp(end, CST).strftime("  ·  %m/%d %H:%M 截止")
-            if end
-            else ""
+        try:
+            deadline = (
+                datetime.fromtimestamp(end, CST).strftime("%m/%d %H:%M") if end else ""
+            )
+        except (ValueError, OverflowError, OSError):
+            continue
+        deal = SteamDeal(
+            price=_yuan(price),
+            original=_yuan(original),
+            savings=_yuan(original - price),
+            discount=f"-{pct}%",
+            deadline=deadline,
         )
-        original = game["original_price"]
-        discount = original - price
         result.append(
             (
                 price,
                 pct,
                 FeedItem(
                     normalize_title(game["name"]),
-                    f"¥{money}   -{pct}%{deadline}",
-                    f"原价 ¥{original / 100:.2f}    立省 ¥{discount / 100:.2f}".replace(
-                        ".00", ""
-                    ),
+                    f"{deal.price}   {deal.discount}"
+                    + (f"  ·  {deal.deadline} 截止" if deal.deadline else ""),
+                    f"原价 {deal.original}    立省 {deal.savings}",
                     game.get("large_capsule_image")
+                    or game.get("header_image")
                     or game.get("small_capsule_image")
                     or "",
+                    steam=deal,
                 ),
             )
         )
