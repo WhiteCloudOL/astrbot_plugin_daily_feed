@@ -4,6 +4,8 @@ import asyncio
 import json
 from datetime import datetime
 
+import pytest
+
 from daily_feed.models import CST, FeedItem, FeedSection
 from daily_feed.profiles import (
     ColumnOptions,
@@ -192,17 +194,72 @@ def test_continuation_columns_preserve_every_story_in_reading_order():
     ] == [(key, [str(i)]) for key, n in [("news", 20), ("ai", 13)] for i in range(n)]
 
 
-def test_mixed_headlines_keep_prices_and_words_in_the_available_width():
-    renderer = NewspaperRenderer("dawn")
+def test_mixed_headlines_keep_prices_and_words_in_the_available_width(tmp_path):
+    renderer = NewspaperRenderer("dawn", tmp_path)
     for bold in (True, False):
-        font = renderer._font(32, bold)
-        missing = bytes(font.getmask(chr(0x10FFFF)))
         for char in "朝闻日报漢字Apple19¥°℃…":
+            font = renderer.fonts.face(char, 32)
+            missing = bytes(font.getmask(chr(0x10FFFF)))
             glyph = bytes(font.getmask(char))
             assert glyph and glyph != missing
         title = "今日特惠 Steam Deck 仅售 ¥123.45，游戏掌机上新"
         lines = renderer._wrap(title, 32, 265, 5, bold=bold)
         assert "".join(lines).replace(" ", "") == title.replace(" ", "")
-        assert all(font.getlength(line) <= 265 for line in lines)
+        assert all(renderer.fonts.measure(line, 32) <= 265 for line in lines)
         assert any("¥123.45，" in line for line in lines)
         assert any("Steam" in line for line in lines)
+
+
+def test_font_override_confined_to_data_directory_and_missing_glyphs_fall_back(
+    tmp_path,
+):
+    from pathlib import Path
+
+    from fontTools.ttLib import TTFont
+
+    from daily_feed.rendering.fonts import FontBook
+
+    bundled = Path(FontBook(tmp_path, "").face("中", 26).path)
+    custom = tmp_path / "fonts" / "local.ttf"
+    custom.parent.mkdir()
+    with TTFont(bundled) as font:
+        for table in font["cmap"].tables:
+            table.cmap.pop(ord("中"), None)
+        font.save(custom)
+    book = FontBook(tmp_path, custom.name)
+    assert Path(book.face("A", 26).path) == custom
+    assert Path(book.face("中", 26).path) == bundled
+    assert book.measure("A中", 26) == book.measure("A", 26) + book.measure("中", 26)
+    (tmp_path / "outside.ttf").write_bytes(custom.read_bytes())
+    for name in ("../outside.ttf", str(tmp_path / "outside.ttf"), "missing.otf"):
+        assert Path(FontBook(tmp_path, name).face("A", 26).path) == bundled
+    custom = custom.with_name("broken.ttf")
+    custom.write_bytes(b"invalid")
+    assert Path(FontBook(tmp_path, custom.name).face("A", 26).path) == bundled
+
+
+def test_upload_rejects_invalid_content_and_never_replaces_an_existing_font(tmp_path):
+    from pathlib import Path
+
+    from daily_feed.rendering.font_library import install_font
+    from daily_feed.rendering.fonts import FontBook
+
+    folder = tmp_path / "fonts"
+    folder.mkdir()
+    for filename in ("bad.ttf", "../escape.ttf", "file.txt"):
+        with pytest.raises(ValueError):
+            install_font(tmp_path, filename, b"OTTOinvalid")
+    assert not list(folder.iterdir())
+
+    content = Path(FontBook(tmp_path, "").face("朝", 26).path).read_bytes()
+    with pytest.raises(ValueError):
+        install_font(tmp_path, "../escape.ttf", content)
+    assert not (tmp_path / "escape.ttf").exists()
+    assert install_font(tmp_path, "custom.ttf", content) == "custom.ttf"
+    assert install_font(tmp_path, "custom.ttf", content) == "custom.ttf"
+    existing = folder / "reserved.ttf"
+    existing.write_bytes(b"reserved")
+    with pytest.raises(ValueError, match="同名"):
+        install_font(tmp_path, existing.name, content)
+    assert existing.read_bytes() == b"reserved"
+    assert (folder / "custom.ttf").read_bytes() == content

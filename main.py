@@ -32,16 +32,22 @@ class DailyFeedPlugin(Star):
             max(5, min(120, int(config.get("request_timeout", 30)))),
             max(60, min(21600, int(config.get("cache_ttl", 3600)))),
         )
-        self.reports = ReportBuilder(FeedService(self.client))
+        (root / "fonts").mkdir(exist_ok=True, parents=True)
+        self.reports = ReportBuilder(FeedService(self.client), root)
         self.studio = StudioController(
             root / "settings.json", self.reports, self.context
         )
         self.scheduler = DeliveryScheduler(
             root / "delivery_state.json", self.reports, self._send
         )
+        if self.scheduler.sent is None:
+            self.studio.delivery_warning = (
+                "投递记录损坏，定时推送已暂停。请修复 delivery_state.json 后重载插件。"
+            )
         self.task: asyncio.Task | None = None
         for name, callback, methods in [
             ("settings", self.studio.settings_view, ["GET", "POST"]),
+            ("fonts", self.studio.fonts_view, ["GET", "POST"]),
             ("cities", self.studio.cities_view, ["GET"]),
             ("preview", self.studio.preview_view, ["POST"]),
             ("contacts", self.studio.contacts_view, ["GET"]),
@@ -91,7 +97,7 @@ class DailyFeedPlugin(Star):
             try:
                 if self.context.platform_manager.get_insts():
                     await self.scheduler.dispatch(
-                        self.studio.settings, datetime.now(CST)
+                        lambda: self.studio.settings, datetime.now(CST)
                     )
             except Exception:
                 self.logger.exception("Daily scheduling failed")

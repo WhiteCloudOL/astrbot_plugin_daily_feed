@@ -7,7 +7,7 @@ from daily_feed.profiles import Profile
 from daily_feed.report import ReportBuilder
 
 
-def test_identical_previews_share_work_but_delivery_and_refresh_render_again():
+def test_identical_previews_share_work_but_delivery_and_refresh_render_again(tmp_path):
     class Builder(ReportBuilder):
         renders = 0
 
@@ -17,7 +17,7 @@ def test_identical_previews_share_work_but_delivery_and_refresh_render_again():
             return str(self.renders).encode()
 
     async def run():
-        builder = Builder(SimpleNamespace(client=SimpleNamespace(ttl=600)))
+        builder = Builder(SimpleNamespace(client=SimpleNamespace(ttl=600)), tmp_path)
         profile = Profile()
         other = Profile(enabled=True)
         one, two = await asyncio.gather(
@@ -30,6 +30,8 @@ def test_identical_previews_share_work_but_delivery_and_refresh_render_again():
         assert (await builder.preview(profile, refresh=True))[0] == b"3"
         other.theme = "night"
         assert (await builder.preview(other))[0] == b"4"
+        other.font = "system:demo.ttf"
+        assert (await builder.preview(other))[0] == b"5"
         builder.previews.clear()
 
     asyncio.run(run())

@@ -116,7 +116,7 @@ def test_evening_forecast_skips_missing_daytime_and_stale_observation():
     assert "夜间晴 -1°C" in item.title and "9999" not in item.title and not item.note
 
 
-def test_disabled_sources_are_skipped_and_failure_keeps_remaining_image():
+def test_disabled_sources_are_skipped_and_failure_keeps_remaining_image(tmp_path):
     class OfflineClient:
         urls = []
 
@@ -134,7 +134,9 @@ def test_disabled_sources_are_skipped_and_failure_keeps_remaining_image():
         and sections[0].failed
         and sections[1].items[0].title == "show"
     )
-    image = Image.open(BytesIO(NewspaperRenderer("dawn").render(sections, NOW)))
+    image = Image.open(
+        BytesIO(NewspaperRenderer("dawn", tmp_path).render(sections, NOW))
+    )
     assert (
         image.format == "JPEG"
         and image.width == 1792

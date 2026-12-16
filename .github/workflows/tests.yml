@@ -21,3 +21,11 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt pytest
       - run: python -m pytest tests -q
+      - name: Check the marketplace archive
+        if: runner.os == 'Linux'
+        run: |
+          git archive --format=zip --prefix=astrbot_plugin_daily_feed/ --output="$RUNNER_TEMP/plugin.zip" HEAD
+          size=$(stat --format=%s "$RUNNER_TEMP/plugin.zip")
+          echo "Archive size $size bytes"
+          test "$size" -le 16000000
+          unzip -tq "$RUNNER_TEMP/plugin.zip"

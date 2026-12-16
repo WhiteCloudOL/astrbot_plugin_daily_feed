@@ -97,7 +97,7 @@ class FeedPicker extends HTMLElement {
     const search = this.entries.length > 7 || this.hasAttribute("search");
     menu.innerHTML =
       (search
-        ? '<input class="search" placeholder="输入名称或编号搜索" aria-label="筛选选项" autocomplete="off">'
+        ? `<input class="search" placeholder="${esc(this.getAttribute("search") || "输入名称或编号搜索")}" aria-label="筛选选项" autocomplete="off">`
         : "") + '<div class="choices" role="listbox"></div>';
     this.append(menu);
     const rect = this.trigger.getBoundingClientRect();
@@ -125,6 +125,8 @@ class FeedPicker extends HTMLElement {
     list();
     const input = menu.querySelector("input");
     if (input) {
+      // Blurring a search field must not commit the previous selection.
+      input.onchange = (event) => event.stopPropagation();
       input.oninput = () => list(input.value);
       input.focus({ preventScroll: true });
     } else

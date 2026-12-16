@@ -7,10 +7,11 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
 from ..catalog import COLUMNS
 from ..models import FeedSection
+from .fonts import FontBook
 from .steam import COVER_SIZE, render_steam
 from .weather import render_weather
 
@@ -103,7 +104,8 @@ def _columns(blocks: list[_Block]) -> list[list[_Block]]:
 class NewspaperRenderer:
     """Measure all lines before allocating the final canvas."""
 
-    def __init__(self, theme: str):
+    def __init__(self, theme: str, root: Path, report_font: str = ""):
+        self.fonts = FontBook(root, report_font)
         self.dark = theme == "night"
         if self.dark:
             (
@@ -141,20 +143,7 @@ class NewspaperRenderer:
                 "#db5652",
                 "#d7efff",
             )
-        self.fonts = {}
         self.widths = {}
-
-    def _font(self, size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-        key = (size, bold)
-        if key not in self.fonts:
-            weight = 700 if bold else 400
-            # Use the same glyph advances on hosts with and without libraqm.
-            self.fonts[key] = ImageFont.truetype(
-                ASSETS / "fonts" / f"LXGW975YuanSC-{weight}W.ttf",
-                size,
-                layout_engine=ImageFont.Layout.BASIC,
-            )
-        return self.fonts[key]
 
     def _line(
         self,
@@ -167,22 +156,17 @@ class NewspaperRenderer:
         bold: bool = False,
         right: bool = False,
     ):
-        self.draw.text(
-            (x, y),
-            text,
-            font=self._font(size, bold),
-            fill=color,
-            anchor="rm" if right else "lm",
+        self.fonts.draw(
+            self.draw, (x, y), text, color, size, bold, anchor="rm" if right else "lm"
         )
 
     def _wrap(
         self, text: str, size: int, width: int, maximum: int, *, bold: bool = False
     ) -> list[str]:
-        font = self._font(size, bold)
         widths = self.widths.setdefault((size, bold), {})
         for char in text + "…":
             if char not in widths:
-                widths[char] = font.getlength(char)
+                widths[char] = self.fonts.measure(char, size)
 
         # Break at Chinese characters or English words, keeping punctuation,
         # currency symbols and decimal parts attached to their neighbors.
@@ -202,7 +186,7 @@ class NewspaperRenderer:
                 if used + advance > width:
                     if len(lines) == maximum:
                         tail = "".join(lines[-1]).rstrip()
-                        while tail and font.getlength(tail + "…") > width:
+                        while tail and self.fonts.measure(tail + "…", size) > width:
                             tail = tail[:-1]
                         lines[-1] = [tail.rstrip() + "…"]
                         return ["".join(line).rstrip() for line in lines]
@@ -438,7 +422,7 @@ class NewspaperRenderer:
             rows = []
             for item in section.items:
                 if item.weather:
-                    card = render_weather(item.weather, COLUMN, self.dark, self._font)
+                    card = render_weather(item.weather, COLUMN, self.dark, self.fonts)
                     rows.append(_Story([], [], "", card))
                     continue
                 cover = None
@@ -458,7 +442,7 @@ class NewspaperRenderer:
                         cover = None
                 if item.steam:
                     card = render_steam(
-                        item, cover, COLUMN, self.dark, self._font, self._wrap
+                        item, cover, COLUMN, self.dark, self.fonts, self._wrap
                     )
                     rows.append(_Story([], [], "", card))
                     continue

@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import datetime, timedelta
+from pathlib import Path
 from weakref import WeakValueDictionary
 
 from .cache import ByteCache
@@ -16,7 +17,8 @@ from .service import FeedService
 class ReportBuilder:
     """Limit concurrent canvases when several platforms request an issue."""
 
-    def __init__(self, feeds: FeedService):
+    def __init__(self, feeds: FeedService, root: Path):
+        self.root = root
         self.feeds = feeds
         self.slots = asyncio.Semaphore(2)
         self.previews = ByteCache(5, 12 * 1024 * 1024)
@@ -87,5 +89,7 @@ class ReportBuilder:
                 raise RuntimeError("All selected sources failed")
             await attach_covers(self.feeds.client, sections, profile)
             return await asyncio.to_thread(
-                NewspaperRenderer(profile.theme).render, sections, now
+                NewspaperRenderer(profile.theme, self.root, profile.font).render,
+                sections,
+                now,
             )

@@ -72,7 +72,7 @@ def test_scheduled_retry_only_reaches_the_failed_session(tmp_path):
         now = datetime(2026, 1, 2, 8, 0, tzinfo=CST)
         for offset in [0, 1, 2, 20]:
             scheduler = DeliveryScheduler(path, Builder(), send)
-            await scheduler.dispatch(prefs, now + timedelta(minutes=offset))
+            await scheduler.dispatch(lambda: prefs, now + timedelta(minutes=offset))
 
     asyncio.run(run())
     assert deliveries == [FIRST, SECOND, SECOND]
@@ -107,7 +107,7 @@ def test_delivery_lists_filter_schedules_without_blocking_chat(
     prefs.delivery_mode = mode
     assert prefs.for_target(SECOND).modules == ["ai"]
     scheduler = DeliveryScheduler(tmp_path / "state.json", Builder(), send)
-    asyncio.run(scheduler.dispatch(prefs, datetime(2026, 1, 2, 8, tzinfo=CST)))
+    asyncio.run(scheduler.dispatch(lambda: prefs, datetime(2026, 1, 2, 8, tzinfo=CST)))
     assert delivered == expected
 
 
@@ -130,3 +130,61 @@ def test_legacy_default_games_expand_once_without_overwriting_explicit_scopes():
     saved = Settings.model_validate_json(settings.model_dump_json())
     assert saved.defaults.games == old
     assert saved.for_target(chat).games == []
+
+
+def test_scheduled_send_cancels_stale_edition_and_preserves_unreadable_ledger(tmp_path):
+    prefs = Settings(
+        defaults=Profile(enabled=True),
+        sessions=[Session(target=FIRST, allowlisted=True)],
+    )
+    current = prefs
+    rendered = []
+    delivered = []
+
+    class Builder:
+        async def build(self, profile, *, scheduled):
+            nonlocal current
+            rendered.append(profile.modules)
+            current = prefs.model_copy(deep=True)
+            current.defaults.modules = ["news"]
+            return b"old"
+
+    async def send(target, image):
+        delivered.append(target)
+        return True
+
+    path = tmp_path / "delivery.json"
+    now = datetime(2026, 1, 2, 8, tzinfo=CST)
+    scheduler = DeliveryScheduler(path, Builder(), send)
+    asyncio.run(scheduler.dispatch(lambda: current, now))
+    assert len(rendered) == 1 and not delivered and not path.exists()
+
+    path.write_text("{", encoding="utf8")
+    scheduler = DeliveryScheduler(path, Builder(), send)
+    asyncio.run(scheduler.dispatch(lambda: prefs, now))
+    assert len(rendered) == 1 and not delivered and path.read_text("utf8") == "{"
+
+
+def test_platform_routes_preserve_topics_and_never_turn_chats_into_public_posts():
+    from types import SimpleNamespace
+
+    from daily_feed.platforms import can_deliver
+
+    meta = SimpleNamespace(id="demo", name="telegram")
+    platform = SimpleNamespace(meta=lambda: meta, enable_file_upload=True)
+    assert can_deliver(platform, "demo:GroupMessage:-10027#42")
+    assert not can_deliver(platform, "other:GroupMessage:-10027#42")
+    with pytest.raises(ValueError):
+        can_deliver(platform, "demo:GroupMessage:-10027#bad")
+    meta.name = "satori"
+    assert can_deliver(platform, "demo:GroupMessage:room_42:channel")
+    meta.name = "misskey"
+    assert can_deliver(platform, "demo:FriendMessage:chat%42")
+    assert not can_deliver(platform, "demo:FriendMessage:note%42")
+    assert not can_deliver(platform, "demo:FriendMessage:chat%unknown")
+    meta.name = "wecom_ai_bot"
+    assert not can_deliver(platform, "demo:GroupMessage:42")
+    meta.name = "wecom"
+    platform.agent_id = 1
+    platform.client = SimpleNamespace(kf_message=True)
+    assert not can_deliver(platform, "demo:FriendMessage:42")

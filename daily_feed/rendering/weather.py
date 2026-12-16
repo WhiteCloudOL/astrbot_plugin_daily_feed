@@ -5,6 +5,7 @@ import math
 from PIL import Image, ImageDraw
 
 from ..models import WeatherCard
+from .fonts import FontBook
 
 
 def weather_icon(condition: str, background: str) -> Image.Image:
@@ -87,7 +88,9 @@ def weather_icon(condition: str, background: str) -> Image.Image:
     return image.resize((112, 112), Image.Resampling.LANCZOS)
 
 
-def render_weather(card: WeatherCard, width: int, dark: bool, font) -> Image.Image:
+def render_weather(
+    card: WeatherCard, width: int, dark: bool, font: FontBook
+) -> Image.Image:
     """Compose a city with separate forecast, observation and optional metrics.
 
     Args:
@@ -108,8 +111,8 @@ def render_weather(card: WeatherCard, width: int, dark: bool, font) -> Image.Ima
     rows = []
     used = 0
     for label, value in card.metrics:
-        label_width = round(font(23).getlength(label)) + 12
-        length = label_width + round(font(26, True).getlength(value))
+        label_width = round(font.measure(label, 23)) + 12
+        length = label_width + round(font.measure(value, 26))
         if (
             not rows
             or used + length > width - 48
@@ -131,34 +134,34 @@ def render_weather(card: WeatherCard, width: int, dark: bool, font) -> Image.Ima
     if card.current:
         draw.rounded_rectangle((width - 240, 16, width - 16, 142), 21, panel)
         draw.ellipse((width - 206, 44, width - 194, 56), live)
-        draw.text(
+        font.draw(
+            draw,
             (width - 116, 50),
             "实况  " + card.observed,
             live,
-            font(25, True),
+            25,
+            True,
             anchor="mm",
         )
-        draw.text((width - 128, 100), card.current, live, font(49, True), anchor="mm")
+        font.draw(draw, (width - 128, 100), card.current, live, 49, True, anchor="mm")
     city_size = 38
-    while (
-        city_size > 22 and font(city_size, True).getlength(card.city) > edge - x - 115
-    ):
+    while city_size > 22 and font.measure(card.city, city_size) > edge - x - 115:
         city_size -= 1
-    draw.text((x, 47), card.city, ink, font(city_size, True), anchor="lm")
-    sky_x = x + round(font(city_size, True).getlength(card.city)) + 20
+    font.draw(draw, (x, 47), card.city, ink, city_size, True, anchor="lm")
+    sky_x = x + round(font.measure(card.city, city_size)) + 20
     sky_size = 28
-    while sky_size > 18 and font(sky_size).getlength(card.sky) > edge - sky_x:
+    while sky_size > 18 and font.measure(card.sky, sky_size) > edge - sky_x:
         sky_size -= 1
     sky = card.sky
-    if font(sky_size).getlength(sky) > edge - sky_x:
+    if font.measure(sky, sky_size) > edge - sky_x:
         sky = sky[: max(0, (edge - sky_x) // sky_size - 1)] + "…"
-    draw.text((sky_x, 49), sky, muted, font(sky_size), anchor="lm")
-    draw.text((x, 105), "今日", muted, font(26), anchor="lm")
+    font.draw(draw, (sky_x, 49), sky, muted, sky_size, anchor="lm")
+    font.draw(draw, (x, 105), "今日", muted, 26, anchor="lm")
     range_text = card.temperatures or "温度暂缺"
     size = 44
-    while size > 24 and font(size, True).getlength(range_text) > edge - x - 67:
+    while size > 24 and font.measure(range_text, size) > edge - x - 67:
         size -= 1
-    draw.text((x + 67, 104), range_text, accent, font(size, True), anchor="lm")
+    font.draw(draw, (x + 67, 104), range_text, accent, size, True, anchor="lm")
     if rows:
         draw.line((24, 155, width - 24, 155), "#425a79" if dark else "#d6e6fa", 2)
     for index, row in enumerate(rows):
@@ -166,7 +169,7 @@ def render_weather(card: WeatherCard, width: int, dark: bool, font) -> Image.Ima
         x = 24
         gap = min(90, (width - 48 - sum(r[3] for r in row)) // max(1, len(row) - 1))
         for label, value, offset, length in row:
-            draw.text((x, y), label, muted, font(23), anchor="lm")
-            draw.text((x + offset, y), value, ink, font(26, True), anchor="lm")
+            font.draw(draw, (x, y), label, muted, 23, anchor="lm")
+            font.draw(draw, (x + offset, y), value, ink, 26, True, anchor="lm")
             x += length + gap
     return image

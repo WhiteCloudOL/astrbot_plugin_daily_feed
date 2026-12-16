@@ -4,12 +4,6 @@
   font-weight: 400;
   font-display: swap;
 }
-@font-face {
-  font-family: "Daily Yuan";
-  src: url("./fonts/Yuan-700.woff2") format("woff2");
-  font-weight: 700;
-  font-display: swap;
-}
 * {
   box-sizing: border-box;
 }
@@ -320,6 +314,30 @@ nav [aria-pressed="true"]::after {
 .group {
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
+}
+.font-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: stretch;
+}
+#upload-font {
+  display: inline-flex;
+  gap: 6px;
+  padding: 8px 12px;
+  align-items: center;
+  background: var(--soft);
+  color: var(--brand);
+}
+#upload-font:hover {
+  border-color: var(--brand);
+}
+#upload-font svg {
+  width: 17px;
+  height: 17px;
+}
+#report-font .choices button {
+  overflow-wrap: anywhere;
 }
 .group:first-child {
   padding-top: 0;

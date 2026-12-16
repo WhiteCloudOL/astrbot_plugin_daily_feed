@@ -135,6 +135,9 @@ class Profile(BaseModel):
 
     games: list[str] = Field(default_factory=list, max_length=len(GAMES))
     limit: int = Field(default=6, ge=1, le=MAX_ITEMS)
+    font: str = Field(
+        default="", max_length=127, pattern=r"^(?:system:)?[^/\\:\x00-\x1f]*$"
+    )
     theme: Literal["dawn", "night"] = "dawn"
     enabled: bool = False
     schedules: list[Schedule] = Field(

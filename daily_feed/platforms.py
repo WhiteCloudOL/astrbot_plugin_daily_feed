@@ -1,4 +1,4 @@
-"""QQ addressing rules for the AstrBot image adapters."""
+"""Image delivery capabilities and addressing rules for AstrBot adapters."""
 
 import re
 from typing import TYPE_CHECKING
@@ -11,6 +11,22 @@ QQ_PLATFORMS = {
     "qq_official": "QQ 官方",
     "qq_official_webhook": "QQ 官方 Webhook",
 }
+DELIVERY_PLATFORMS = {
+    **QQ_PLATFORMS,
+    "telegram": "Telegram",
+    "lark": "飞书",
+    "dingtalk": "钉钉",
+    "discord": "Discord",
+    "slack": "Slack",
+    "kook": "KOOK",
+    "wecom": "企业微信应用",
+    "weixin_oc": "微信个人号",
+    "satori": "Satori",
+    "line": "LINE",
+    "mattermost": "Mattermost",
+    "misskey": "Misskey",
+    "webchat": "AstrBot WebChat",
+}
 
 
 def validate_destination(target: str, adapter: str | None) -> None:
@@ -21,11 +37,17 @@ def validate_destination(target: str, adapter: str | None) -> None:
         adapter: Loaded adapter type, if available.
 
     Raises:
-        ValueError: The destination cannot be addressed by this QQ adapter.
+        ValueError: The destination cannot be addressed by this adapter.
     """
+    _, kind, address = target.split(":", 2)
+    if adapter == "telegram" and not re.fullmatch(
+        r"-?[1-9][0-9]*(?:#[1-9][0-9]*)?", address
+    ):
+        raise ValueError(
+            "Telegram 请粘贴 /sid 返回的完整会话标识，保留负号和话题编号。"
+        )
     if adapter not in QQ_PLATFORMS:
         return
-    _, kind, address = target.split(":", 2)
     if kind not in {"GroupMessage", "FriendMessage"}:
         raise ValueError("QQ 推送请选择群聊或私聊。")
     if adapter == "aiocqhttp":
@@ -39,7 +61,7 @@ def validate_destination(target: str, adapter: str | None) -> None:
 
 
 def can_deliver(platform: "Platform", target: str) -> bool:
-    """Guard against AstrBot silently skipping a QQ Official group image.
+    """Check session routing before handing an image to the native adapter.
 
     Args:
         platform: Adapter matching the UMO's platform instance.
@@ -47,10 +69,24 @@ def can_deliver(platform: "Platform", target: str) -> bool:
 
     Returns:
         Whether to attempt sending through the native adapter.
+
+    Raises:
+        ValueError: The target is malformed for this adapter.
     """
-    adapter = platform.meta().name
+    meta = platform.meta()
+    adapter = meta.name
+    bot, kind, address = target.split(":", 2)
+    if bot != meta.id or adapter not in DELIVERY_PLATFORMS:
+        return False
     validate_destination(target, adapter)
-    _, kind, address = target.split(":", 2)
+    if adapter == "wecom":
+        return not hasattr(platform.client, "kf_message") and bool(platform.agent_id)
+    if adapter == "misskey":
+        # Other Misskey destinations can fall back to posting a public note.
+        return bool(
+            platform.enable_file_upload
+            and re.fullmatch(r"(?:chat|room)%(?!unknown$)[^%]+", address)
+        )
     if adapter not in {"qq_official", "qq_official_webhook"} or kind != "GroupMessage":
         return True
     # The native adapter strips the optional per-member prefix and uses its

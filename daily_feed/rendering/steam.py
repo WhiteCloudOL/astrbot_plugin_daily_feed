@@ -3,12 +3,18 @@
 from PIL import Image, ImageDraw
 
 from ..models import FeedItem
+from .fonts import FontBook
 
 COVER_SIZE = (246, 141)
 
 
 def render_steam(
-    item: FeedItem, cover: Image.Image | None, width: int, dark: bool, font, wrap
+    item: FeedItem,
+    cover: Image.Image | None,
+    width: int,
+    dark: bool,
+    font: FontBook,
+    wrap,
 ) -> Image.Image:
     """Measure and draw a complete offer, keeping its prices on the same line.
 
@@ -75,36 +81,35 @@ def render_steam(
 
     y = (height - text_height) // 2
     for line in lines:
-        draw.text((left, y + 20), line, ink, font(32, True), anchor="lm")
+        font.draw(draw, (left, y + 20), line, ink, 32, True, anchor="lm")
         y += 42
     if show_price:
         center = y + 31
-        badge_width = round(font(28, True).getlength(deal.discount)) + 32
+        badge_width = round(font.measure(deal.discount, 28)) + 32
         draw.rounded_rectangle(
             (left, center - 22, left + badge_width, center + 22), 12, badge
         )
-        draw.text(
+        font.draw(
+            draw,
             (left + badge_width // 2, center),
             deal.discount,
             badge_text,
-            font(28, True),
+            28,
+            True,
             anchor="mm",
         )
         x = left + badge_width + 18
         current = "免费" if deal.price == "¥0" else deal.price
         original_width = (
-            round(font(26).getlength(deal.original)) + 16 if show_original else 0
+            round(font.measure(deal.original, 26)) + 16 if show_original else 0
         )
         size = 44
-        while (
-            size > 26
-            and font(size, True).getlength(current) > right - x - original_width
-        ):
+        while size > 26 and font.measure(current, size) > right - x - original_width:
             size -= 1
-        draw.text((x, center), current, price, font(size, True), anchor="lm")
+        font.draw(draw, (x, center), current, price, size, True, anchor="lm")
         if show_original:
-            x += round(font(size, True).getlength(current)) + 16
-            draw.text((x, center + 3), deal.original, muted, font(26), anchor="lm")
+            x += round(font.measure(current, size)) + 16
+            font.draw(draw, (x, center + 3), deal.original, muted, 26, anchor="lm")
             draw.line(
                 (x - 2, center + 4, x + original_width - 14, center + 4), muted, 2
             )
@@ -113,13 +118,13 @@ def render_steam(
         label = f"立省 {deal.savings}"
         if not show_price:
             label = f"原价 {deal.original}    " + label
-        draw.text((left, y + 19), label, savings, font(25, True), anchor="lm")
+        font.draw(draw, (left, y + 19), label, savings, 25, True, anchor="lm")
     if show_time:
         label = f"{deal.deadline} 截止"
-        start = right - round(font(24).getlength(label)) if show_original else left + 34
+        start = right - round(font.measure(label, 24)) if show_original else left + 34
         x = start - 22
         cy = y + 19
         draw.ellipse((x - 11, cy - 11, x + 11, cy + 11), outline=muted, width=2)
         draw.line((x, cy - 6, x, cy, x + 5, cy + 3), muted, 2)
-        draw.text((start, cy), label, muted, font(24), anchor="lm")
+        font.draw(draw, (start, cy), label, muted, 24, anchor="lm")
     return image

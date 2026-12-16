@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from .profiles import Settings
@@ -24,15 +24,33 @@ class DeliveryScheduler:
         self.path = path
         self.reports = reports
         self.send = send
-        self.sent = json.loads(path.read_text("utf8")) if path.exists() else {}
+        self.sent: dict[str, str] | None
+        try:
+            data = json.loads(path.read_bytes()) if path.exists() else {}
+            if not isinstance(data, dict) or not all(
+                isinstance(day, str) and date.fromisoformat(day).isoformat() == day
+                for day in data.values()
+            ):
+                raise ValueError("Invalid delivery state")
+            self.sent = data
+        except (OSError, ValueError):
+            # Treat an unreadable ledger as unknown, never as an empty ledger.
+            self.sent = None
+            logging.getLogger("astrbot").error(
+                "Cannot read %s. Scheduled delivery paused until repaired and reloaded.",
+                path,
+            )
 
-    async def dispatch(self, settings: Settings, now: datetime) -> None:
+    async def dispatch(self, current: Callable[[], Settings], now: datetime) -> None:
         """Send once per UMO and due minute, reusing matching editions.
 
         Args:
-            settings: Validated settings snapshot.
+            current: Returns the latest saved snapshot, including edits during rendering.
             now: Local issue time in UTC+8.
         """
+        if self.sent is None:
+            return
+        settings = current()
         day = now.date().isoformat()
         self.sent = {k: v for k, v in self.sent.items() if v == day}
         groups = {}
@@ -56,6 +74,8 @@ class DeliveryScheduler:
                 )
                 continue
             for target, keys, _ in deliveries:
+                if current() is not settings:
+                    return
                 try:
                     async with asyncio.timeout(45):
                         if not await self.send(target, image):

@@ -8,6 +8,7 @@ import {
   loadGroupNames,
 } from "./audience.js";
 import { editColumn } from "./column-settings.js";
+import { mountFonts } from "./fonts.js";
 import { icon } from "./icons.js";
 
 const bridge = window.AstrBotPluginView;
@@ -148,6 +149,17 @@ function layoutPanel(p) {
       </button>`,
       )
       .join("")}</div></div>
+    <div class="group">${header("日报字体", "font")}
+      <div class="font-controls">
+        <feed-picker id="report-font" aria-label="日报字体" search="搜索字体名或文件名"></feed-picker>
+        <button id="upload-font" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+          上传字体
+        </button>
+        <input type="file" id="font-file" hidden accept=".ttf,.otf,.ttc" />
+      </div>
+      <p id="font-note" role="status">可搜索机器人所在系统的字体，或上传 TTF、OTF、TTC（最大 32 MiB）。</p>
+    </div>
     <div class="group">${header("每栏最多展示", "limit")}<feed-limit value="${p.limit}" max="${catalog.maxItems}" aria-label="每栏最多展示"></feed-limit>
     <p>长栏目会自动续栏。各栏目可通过齿轮单独设置上限。</p></div>`;
 }
@@ -212,6 +224,8 @@ function render() {
     layout: layoutPanel,
     schedule: schedulePanel,
   }[tab](p);
+  if (tab === "layout")
+    mountFonts(panel, p.font, (value) => setField("font", value));
   panel.querySelectorAll("feed-picker[data-time]").forEach((picker) => {
     const part = Number(picker.dataset.part);
     const values = Array.from({ length: part ? 60 : 24 }, (_, v) =>
@@ -232,6 +246,7 @@ async function previewImage(profile, refresh) {
   const key = JSON.stringify([
     modules,
     theme,
+    profile.font,
     limit,
     modules.map((k) => options[k] ?? catalog.initialOptions),
     modules.includes("weather") ? location : null,
@@ -444,7 +459,7 @@ function openEditor(index) {
   $("#target").value = item?.target || "";
   $("#form-error").textContent = "";
   $("#remove").hidden = !item;
-  directory(settings, catalog.platforms, item);
+  directory(settings, catalog, item);
   $("#session").showModal();
 }
 $("#session-form").onsubmit = (event) => {
@@ -454,6 +469,11 @@ $("#session-form").onsubmit = (event) => {
   if (!/^[^:\s]+:(GroupMessage|FriendMessage|OtherMessage):\S+$/.test(target)) {
     $("#form-error").textContent =
       "请选择会话、填写 OpenID 或粘贴 /sid 返回的完整 UMO。";
+    return;
+  }
+  if ($("#bot").value && target.split(":")[0] !== $("#bot").value) {
+    $("#form-error").textContent =
+      "会话与所选机器人不一致，请核对 /sid 的完整结果。";
     return;
   }
   if (
@@ -547,6 +567,10 @@ try {
   );
   catalog = await bridge.apiGet("settings");
   ({ settings, revision } = catalog);
+  if (catalog.deliveryWarning) {
+    $("#delivery-warning").textContent = catalog.deliveryWarning;
+    $("#delivery-warning").hidden = false;
+  }
   saved = JSON.stringify(settings);
   $("#send").disabled = $("#add").disabled = false;
   loadGroupNames(settings, catalog.platforms, () => {

@@ -1,12 +1,36 @@
 name: astrbot_plugin_daily_feed
 display_name: 朝闻日报
+short_desc: 自选 13 个栏目生成图文日报，支持按会话编排和定时推送。
 desc: 自选多城市天气、要闻、AI、数码、游戏等 13 个栏目，合成一张横版图文日报。支持按会话设置、黑白名单、手动和定时推送。
-version: v2.5.0
+version: "2.6.0"
 author: 清蒸云鸭
 license: AGPL-3.0
 repo: https://github.com/WhiteCloudOL/astrbot_plugin_daily_feed
 astrbot_version: ">=4.30.0"
 logo: logo.png
+category: utility
+tags: [日报, 天气, 新闻, 游戏, 定时推送]
+links:
+  homepage: https://github.com/WhiteCloudOL/astrbot_plugin_daily_feed
+  documentation: https://github.com/WhiteCloudOL/astrbot_plugin_daily_feed/blob/main/docs/zh/usage.md
+  issues: https://github.com/WhiteCloudOL/astrbot_plugin_daily_feed/issues
+support_platforms:
+  - aiocqhttp
+  - qq_official
+  - qq_official_webhook
+  - telegram
+  - lark
+  - dingtalk
+  - discord
+  - slack
+  - kook
+  - wecom
+  - weixin_oc
+  - satori
+  - line
+  - mattermost
+  - misskey
+  - webchat
 views:
   - name: studio
     title: 朝闻日报

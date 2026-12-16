@@ -4,18 +4,25 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 from pathlib import Path
 
 from astrbot.api.event import MessageChain
 from astrbot.api.message_components import Image
 from astrbot.api.star import Context
-from astrbot.api.web import error_response, json_response, request
+from astrbot.api.web import PluginUploadFile, error_response, json_response, request
 from pydantic import ValidationError
 
 from .catalog import COLUMNS, PROVINCES
 from .game_catalog import GAME_GROUPS
-from .platforms import QQ_PLATFORMS, can_deliver, validate_destination
+from .platforms import (
+    DELIVERY_PLATFORMS,
+    QQ_PLATFORMS,
+    can_deliver,
+    validate_destination,
+)
 from .profiles import MAX_ITEMS, ColumnOptions, Profile, Settings
+from .rendering.font_library import UPLOAD_LIMIT, install_font, list_fonts
 from .report import ReportBuilder
 from .storage import save_json
 
@@ -28,15 +35,39 @@ class StudioController:
         self.reports = reports
         self.context = context
         self.pending: set[str] = set()
-        data = json.loads(path.read_bytes()) if path.exists() else {}
-        # In v2.0, registration was itself the opt-in list.
-        if "delivery_mode" not in data:
-            modules = data.get("defaults", {}).get("modules", [])
-            if modules == ["weather", "news", "ai", "steam", "epic", "games"]:
-                modules.insert(3, "digital")
-            for session in data.get("sessions", []):
-                session.setdefault("allowlisted", True)
-        self.settings = Settings.model_validate(data)
+        self.font_lock = asyncio.Lock()
+        self.delivery_warning = ""
+        self.read_error = False
+        try:
+            data = json.loads(path.read_bytes()) if path.exists() else {}
+            # Only v2.0 registration implied consent to proactive delivery.
+            if (
+                isinstance(data, dict)
+                and "delivery_mode" not in data
+                and "schema_version" not in data
+            ):
+                defaults = data.get("defaults")
+                if isinstance(defaults, dict) and defaults.get("modules") == [
+                    "weather",
+                    "news",
+                    "ai",
+                    "steam",
+                    "epic",
+                    "games",
+                ]:
+                    defaults["modules"].insert(3, "digital")
+                if isinstance(data.get("sessions"), list):
+                    for session in data["sessions"]:
+                        if isinstance(session, dict):
+                            session.setdefault("allowlisted", True)
+            self.settings = Settings.model_validate(data)
+        except (OSError, ValueError):
+            self.read_error = True
+            self.settings = Settings()
+            logging.getLogger("astrbot").error(
+                "Cannot read %s. Using defaults without delivery until repaired and reloaded.",
+                path,
+            )
 
     @property
     def revision(self) -> str:
@@ -49,6 +80,11 @@ class StudioController:
         Returns:
             The persisted profile set and option catalog, or a validation error.
         """
+        if self.read_error:
+            return error_response(
+                "无法读取 settings.json，推送已停用。请修复配置后重载插件，原文件已保留。",
+                status_code=503,
+            )
         platforms = {
             p.meta().id: p.meta().name
             for p in self.context.platform_manager.get_insts()
@@ -93,12 +129,16 @@ class StudioController:
         return json_response(
             {
                 "settings": self.settings.model_dump(),
+                "deliveryWarning": self.delivery_warning,
                 "revision": self.revision,
                 "platforms": {
-                    key: QQ_PLATFORMS[value]
+                    key: DELIVERY_PLATFORMS[value]
                     for key, value in platforms.items()
-                    if value in QQ_PLATFORMS
+                    if value in DELIVERY_PLATFORMS
                 },
+                "qqBots": [
+                    key for key, value in platforms.items() if value in QQ_PLATFORMS
+                ],
                 "columns": COLUMNS,
                 "maxItems": MAX_ITEMS,
                 "initialOptions": ColumnOptions().model_dump(),
@@ -108,6 +148,35 @@ class StudioController:
                 },
                 "provinces": PROVINCES,
             },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def fonts_view(self):
+        """List host fonts or install an uploaded font without changing saved drafts.
+
+        Returns:
+            Font picker entries and the uploaded key, if any.
+        """
+        selected = ""
+        async with self.font_lock:
+            try:
+                if request.method == "POST":
+                    upload = (await request.files()).get("file")
+                    if not isinstance(upload, PluginUploadFile):
+                        return error_response("请选择一个字体文件。")
+                    content = await upload.read(UPLOAD_LIMIT + 1)
+                    selected = await asyncio.to_thread(
+                        install_font, self.path.parent, upload.filename or "", content
+                    )
+                choices = await asyncio.to_thread(list_fonts, self.path.parent)
+            except ValueError as exc:
+                return error_response(str(exc))
+            except OSError:
+                return error_response(
+                    "无法访问字体目录，请检查读写权限。", status_code=500
+                )
+        return json_response(
+            {"fonts": choices, "selected": selected},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -212,7 +281,14 @@ class StudioController:
             if platform is None:
                 return error_response("机器人实例未连接。")
             if not can_deliver(platform, target):
-                return error_response("请先在目标 QQ 群内与机器人互动，再重试。")
+                adapter = platform.meta().name
+                if adapter in QQ_PLATFORMS:
+                    return error_response("请先在目标 QQ 群内与机器人互动，再重试。")
+                if adapter == "misskey":
+                    return error_response(
+                        "Misskey 仅支持开启文件上传后的私聊和聊天室。"
+                    )
+                return error_response("该实例不支持按会话主动发送图片。")
             image = await self.reports.build(
                 session.resolve(snapshot.defaults), scheduled=True
             )

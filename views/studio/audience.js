@@ -144,7 +144,7 @@ export async function loadGroupNames(settings, platforms, refresh) {
   refresh();
 }
 
-export function directory(settings, platforms, item) {
+export function directory(settings, { platforms, qqBots }, item) {
   const root = $("#directory");
   const white = settings.delivery_mode === "whitelist";
   $("#policy-note").textContent = item
@@ -177,10 +177,12 @@ export function directory(settings, platforms, item) {
       $("#target").value = "";
       $("#label").value = "";
     }
-    kind.hidden = !platforms[id];
-    $("#raw-address").hidden = !!platforms[id];
+    const isQQ = qqBots.includes(id);
+    kind.hidden = !isQQ;
+    $("#raw-address").hidden = isQQ;
+    $("#target").placeholder = (id || "平台实例") + ":GroupMessage:会话编号";
     address.innerHTML = "";
-    if (!platforms[id]) return;
+    if (!isQQ) return;
     const selected = $("#target").value;
     if (platforms[id] !== "AIOCQHTTP") {
       address.innerHTML =
