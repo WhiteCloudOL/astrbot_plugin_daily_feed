@@ -2,6 +2,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from daily_feed.cache import ByteCache
 from daily_feed.profiles import Profile
 from daily_feed.report import ReportBuilder
@@ -54,5 +56,33 @@ def test_preview_eviction_accounts_for_bytes_and_expires_idle_entries():
             cache.put("midnight", b"abc", ttl)
             assert cache.get("midnight") == (b"abc", ttl)
             cache.clear()
+
+    asyncio.run(run())
+
+
+def test_cancelled_render_retains_its_slot_until_the_worker_finishes():
+    from daily_feed.workers import finish_on_cancel
+
+    async def run():
+        started, release = asyncio.Event(), asyncio.Event()
+        slot = asyncio.Semaphore(1)
+
+        async def work():
+            started.set()
+            await release.wait()
+
+        async def render():
+            async with slot:
+                await finish_on_cancel(work())
+
+        task = asyncio.create_task(render())
+        await started.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        assert slot.locked()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not slot.locked()
 
     asyncio.run(run())

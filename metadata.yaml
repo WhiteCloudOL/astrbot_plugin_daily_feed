@@ -2,7 +2,7 @@ name: astrbot_plugin_daily_feed
 display_name: 朝闻日报
 short_desc: 聚合多源资讯，自动生成图文日报，支持按会话定制内容和推送时间。
 desc: 汇集天气、新闻、AI、数码、游戏等资讯，生成横版多栏图文日报。支持在 WebUI 中按会话选择栏目和城市、调整版式并实时预览。可手动推送或按各会话的时间表自动推送，并通过黑白名单管理接收范围。
-version: "2.6.0"
+version: "2.6.1"
 author: 清蒸云鸭
 license: AGPL-3.0
 repo: https://github.com/WhiteCloudOL/astrbot_plugin_daily_feed

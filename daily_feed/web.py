@@ -4,9 +4,9 @@ import asyncio
 import base64
 import hashlib
 import json
-import logging
 from pathlib import Path
 
+from astrbot.api import logger
 from astrbot.api.event import MessageChain
 from astrbot.api.message_components import Image
 from astrbot.api.star import Context
@@ -19,12 +19,14 @@ from .platforms import (
     DELIVERY_PLATFORMS,
     QQ_PLATFORMS,
     can_deliver,
+    delivery_route,
     validate_destination,
 )
 from .profiles import MAX_ITEMS, ColumnOptions, Profile, Settings
 from .rendering.font_library import UPLOAD_LIMIT, install_font, list_fonts
 from .report import ReportBuilder
 from .storage import save_json
+from .workers import finish_on_cancel
 
 
 class StudioController:
@@ -36,6 +38,7 @@ class StudioController:
         self.context = context
         self.pending: set[str] = set()
         self.font_lock = asyncio.Lock()
+        self.settings_lock = asyncio.Lock()
         self.delivery_warning = ""
         self.read_error = False
         try:
@@ -64,15 +67,18 @@ class StudioController:
         except (OSError, ValueError):
             self.read_error = True
             self.settings = Settings()
-            logging.getLogger("astrbot").error(
-                "Cannot read %s. Using defaults without delivery until repaired and reloaded.",
-                path,
+            logger.error(
+                "Cannot read settings. Using defaults without delivery until repaired and reloaded."
             )
 
     @property
     def revision(self) -> str:
         """Identify the current snapshot to prevent stale editor overwrites."""
         return hashlib.sha256(self.settings.model_dump_json().encode()).hexdigest()
+
+    async def _persist(self, updated: Settings) -> None:
+        await asyncio.to_thread(save_json, self.path, updated.model_dump_json(indent=2))
+        self.settings = updated
 
     async def settings_view(self):
         """Fetch settings or save the editor's current revision.
@@ -91,41 +97,38 @@ class StudioController:
         }
         if request.method == "POST":
             payload = await request.json(default={})
-            if (
-                not isinstance(payload, dict)
-                or payload.get("revision") != self.revision
-            ):
-                return error_response(
-                    "配置已在其他页面更新，请刷新后重试。", status_code=409
-                )
-            try:
-                updated = Settings.model_validate(payload.get("settings"))
-                destinations = set()
-                for session in updated.sessions:
-                    bot, kind, identifier = session.target.split(":", 2)
-                    adapter = platforms.get(bot)
-                    validate_destination(session.target, adapter)
-                    if adapter in QQ_PLATFORMS and kind == "GroupMessage":
-                        identifier = identifier.rsplit("_", 1)[-1]
-                    route = (bot, kind, identifier)
-                    if route in destinations:
-                        raise ValueError("同一机器人下的同一群聊只能添加一次。")
-                    destinations.add(route)
-                save_json(self.path, updated.model_dump_json(indent=2))
-            except ValidationError as exc:
-                message = exc.errors()[0]["msg"].removeprefix("Value error, ")
-                return error_response(
-                    message
-                    if any(ord(c) > 255 for c in message)
-                    else "请检查会话 UMO、推送时间和栏目设置。"
-                )
-            except ValueError as exc:
-                return error_response(str(exc))
-            except OSError:
-                return error_response(
-                    "无法写入配置，请检查插件数据目录。", status_code=500
-                )
-            self.settings = updated
+            async with self.settings_lock:
+                if (
+                    not isinstance(payload, dict)
+                    or payload.get("revision") != self.revision
+                ):
+                    return error_response(
+                        "配置已在其他页面更新，请刷新后重试。", status_code=409
+                    )
+                try:
+                    updated = Settings.model_validate(payload.get("settings"))
+                    destinations = set()
+                    for session in updated.sessions:
+                        adapter = platforms.get(session.target.split(":", 1)[0])
+                        validate_destination(session.target, adapter)
+                        route = delivery_route(session.target, adapter)
+                        if route in destinations:
+                            raise ValueError("同一机器人下的同一群聊只能添加一次。")
+                        destinations.add(route)
+                    await finish_on_cancel(self._persist(updated))
+                except ValidationError as exc:
+                    message = exc.errors()[0]["msg"].removeprefix("Value error, ")
+                    return error_response(
+                        message
+                        if any(ord(c) > 255 for c in message)
+                        else "请检查会话 UMO、推送时间和栏目设置。"
+                    )
+                except ValueError as exc:
+                    return error_response(str(exc))
+                except OSError:
+                    return error_response(
+                        "无法写入配置，请检查插件数据目录。", status_code=500
+                    )
         return json_response(
             {
                 "settings": self.settings.model_dump(),
@@ -164,10 +167,26 @@ class StudioController:
                     upload = (await request.files()).get("file")
                     if not isinstance(upload, PluginUploadFile):
                         return error_response("请选择一个字体文件。")
-                    content = await upload.read(UPLOAD_LIMIT + 1)
-                    selected = await asyncio.to_thread(
-                        install_font, self.path.parent, upload.filename or "", content
+                    try:
+                        if (
+                            upload.content_length
+                            and upload.content_length > UPLOAD_LIMIT
+                        ):
+                            return error_response(
+                                "单个字体不能超过 32 MiB。", status_code=413
+                            )
+                        content = await upload.read(UPLOAD_LIMIT + 1)
+                    finally:
+                        await upload.close()
+                    selected = await finish_on_cancel(
+                        asyncio.to_thread(
+                            install_font,
+                            self.path.parent,
+                            upload.filename or "",
+                            content,
+                        )
                     )
+                    self.reports.previews.clear()
                 choices = await asyncio.to_thread(list_fonts, self.path.parent)
             except ValueError as exc:
                 return error_response(str(exc))
@@ -294,6 +313,12 @@ class StudioController:
             )
             if self.settings is not snapshot:
                 return error_response("发送前设置发生变更，已取消。", status_code=409)
+            if self.context.get_platform_inst(
+                target.split(":", 1)[0]
+            ) is not platform or not can_deliver(platform, target):
+                return error_response(
+                    "机器人连接或发送权限已变更，请重新确认后推送。", status_code=409
+                )
             component = Image.fromBytes(image)
             del image
             async with asyncio.timeout(45):

@@ -74,6 +74,8 @@ Under **定时推送**, toggle **自动发送** and choose weekdays and times in
 
 **编辑会话 → 移除会话** removes the session after saving. Its manual queries then use the default profile. AstrBot plugin settings control request timeout (5–120 seconds, default 30), source cache lifetime (60–21600 seconds, default 3600) and scheduler polling. Updates preserve saved values. Back up the private settings in `data/plugin_data/astrbot_plugin_daily_feed/`.
 
+When a delivery record cannot be saved, the scheduler retains it in memory and pauses subsequent scheduled deliveries until it can save again. Check disk space and permissions before restarting, as a restart can lose unsaved records.
+
 If `settings.json` is unreadable, the plugin keeps the file intact, disables delivery and answers commands with defaults. An unreadable `delivery_state.json` pauses scheduled delivery to avoid duplicates. Restore the affected file and reload. Saving a new configuration cancels the remaining stale deliveries before the next scheduler check.
 
 Version 2.0 destinations migrate to the allowlist with their schedule switches unchanged. The original six default sections gain the hardware section. Reload the plugin and refresh the page after updating.

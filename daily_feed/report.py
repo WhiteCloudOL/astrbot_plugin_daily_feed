@@ -12,6 +12,7 @@ from .profiles import Profile
 from .providers.covers import attach_covers
 from .rendering.newspaper import NewspaperRenderer
 from .service import FeedService
+from .workers import finish_on_cancel
 
 
 class ReportBuilder:
@@ -88,8 +89,10 @@ class ReportBuilder:
             if scheduled and all(s.failed for s in sections):
                 raise RuntimeError("All selected sources failed")
             await attach_covers(self.feeds.client, sections, profile)
-            return await asyncio.to_thread(
-                NewspaperRenderer(profile.theme, self.root, profile.font).render,
-                sections,
-                now,
+            return await finish_on_cancel(
+                asyncio.to_thread(
+                    NewspaperRenderer(profile.theme, self.root, profile.font).render,
+                    sections,
+                    now,
+                )
             )

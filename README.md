@@ -101,6 +101,8 @@ ruff format --check .
 ruff check .
 ```
 
+所有运行模块通过 `from astrbot.api import logger` 记录日志。CI 通过 Ruff 检查日志导入和阻塞式 HTTP 客户端。
+
 入口 `main.py` 对接 AstrBot 生命周期。配置与调度位于 `daily_feed/profiles.py` 和 `daily_feed/delivery.py`，数据源与排版分别位于 `daily_feed/providers/` 和 `daily_feed/rendering/`。编辑器位于 `views/studio/`，通过 AstrBot Bridge 调用插件接口，无需独立服务。
 
 </details>

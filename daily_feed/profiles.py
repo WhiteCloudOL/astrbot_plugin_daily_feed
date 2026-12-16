@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .catalog import COLUMNS, PROVINCES
 from .game_catalog import GAMES
+from .platforms import QQ_PLATFORMS, delivery_route
 
 MAX_ITEMS = 20
 
@@ -228,16 +229,30 @@ class Settings(BaseModel):
             else not session.blocklisted
         )
 
-    def for_target(self, target: str) -> Profile:
+    def for_target(
+        self, target: str, *, adapter: str | None = None, group_id: str = ""
+    ) -> Profile:
         """Resolve a platform-specific UMO for a manual request.
 
         Args:
             target: Full unified message origin.
+            adapter: Adapter type for platforms using per-sender group sessions.
+            group_id: Original platform group ID from the incoming event.
 
         Returns:
             Session profile or the current default.
         """
-        return next(
-            (s.resolve(self.defaults) for s in self.sessions if s.target == target),
-            self.defaults,
-        )
+        for session in self.sessions:
+            if session.target == target:
+                return session.resolve(self.defaults)
+        if group_id and (adapter in QQ_PLATFORMS or adapter in {"slack", "lark"}):
+            bot, kind, _ = target.split(":", 2)
+            if kind == "GroupMessage":
+                for session in self.sessions:
+                    if delivery_route(session.target, adapter) == (
+                        bot,
+                        kind,
+                        str(group_id),
+                    ):
+                        return session.resolve(self.defaults)
+        return self.defaults

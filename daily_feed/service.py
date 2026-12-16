@@ -2,10 +2,11 @@
 
 import asyncio
 import json
-import logging
 import re
 from dataclasses import replace
 from datetime import datetime, timedelta
+
+from astrbot.api import logger
 
 from .catalog import PROVINCES
 from .models import FeedItem, FeedSection
@@ -23,7 +24,6 @@ from .providers.press import (
 from .providers.stores import parse_epic, parse_steam
 from .providers.weather import NMC, parse_weather
 
-log = logging.getLogger("astrbot")
 URLS = {
     "steam": "https://store.steampowered.com/api/featuredcategories?cc=cn&l=schinese",
     "epic": "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=zh-CN&country=CN&allowCountries=CN",
@@ -64,8 +64,8 @@ class FeedService:
     ) -> list[tuple[datetime, FeedItem]]:
         raw = await self.client.fetch(url)
         if url == AIHOT:
-            return parse_aihot(raw, now)
-        return parse_articles(raw, key, now)
+            return await asyncio.to_thread(parse_aihot, raw, now)
+        return await asyncio.to_thread(parse_articles, raw, key, now)
 
     async def _merge_streams(
         self, key: str, profile: Profile, now: datetime
@@ -141,7 +141,9 @@ class FeedService:
                 key, items, all(isinstance(item, BaseException) for item in reports)
             )
         else:
-            data = json.loads(await self.client.fetch(URLS[key]))
+            data = await asyncio.to_thread(
+                json.loads, await self.client.fetch(URLS[key])
+            )
             options = profile.options.get(key, ColumnOptions())
             if key == "steam":
                 items = parse_steam(data, now, options)
@@ -171,7 +173,9 @@ class FeedService:
         seen = set()
         for key, batch in zip(profile.modules, batches, strict=True):
             if isinstance(batch, BaseException):
-                log.warning("Daily feed %s unavailable: %s", key, type(batch).__name__)
+                logger.warning(
+                    "Daily feed %s unavailable: %s", key, type(batch).__name__
+                )
                 result.append(
                     FeedSection(key, [FeedItem("数据源暂时不可用，请稍后再试")], True)
                 )

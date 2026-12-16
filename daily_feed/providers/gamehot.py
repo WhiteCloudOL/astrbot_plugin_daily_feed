@@ -1,5 +1,6 @@
 """Read the editorial stream from GameHOT's entire ACG channel."""
 
+import asyncio
 import re
 from datetime import datetime, timedelta
 
@@ -109,11 +110,15 @@ async def channel_news(
     for page in range(1, 11):
         url = ACG_URL if page == 1 else f"{ACG_URL}&page={page}"
         try:
-            batch, more = parse_channel(await client.fetch(url), now, days)
+            batch, more = await asyncio.to_thread(
+                parse_channel, await client.fetch(url), now, days
+            )
         except (httpx.HTTPError, TimeoutError, ValueError):
             if page > 1:
                 break
-            batch, _ = parse_channel(await client.fetch(TAG_URL), now, days)
+            batch, _ = await asyncio.to_thread(
+                parse_channel, await client.fetch(TAG_URL), now, days
+            )
             return batch
         entries.extend(batch)
         if not more or (count and len(entries) >= count):

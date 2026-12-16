@@ -5,7 +5,7 @@ from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
-from astrbot.api import AstrBotConfig
+from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Image
 from astrbot.api.star import Context, Star, StarTools
@@ -67,7 +67,11 @@ class DailyFeedPlugin(Star):
         Yields:
             One image component, with no additional text.
         """
-        profile = self.studio.settings.for_target(event.unified_msg_origin)
+        profile = self.studio.settings.for_target(
+            event.unified_msg_origin,
+            adapter=event.get_platform_name(),
+            group_id=event.get_group_id(),
+        )
         image = await self.reports.build(profile)
         component = Image.fromBytes(image)
         del image
@@ -84,12 +88,20 @@ class DailyFeedPlugin(Star):
         platform = self.context.get_platform_inst(target.split(":", 1)[0])
         if platform is None or not can_deliver(platform, target):
             return False
-        return await self.context.send_message(
-            target, MessageChain([Image.fromBytes(image)]).use_markdown(False)
-        )
+        if target in self.studio.pending:
+            return False
+        self.studio.pending.add(target)
+        try:
+            return await self.context.send_message(
+                target, MessageChain([Image.fromBytes(image)]).use_markdown(False)
+            )
+        finally:
+            self.studio.pending.discard(target)
 
     async def initialize(self) -> None:
         """Start the scheduler on initial load and hot reload."""
+        if self.task is not None and not self.task.done():
+            return
         self.task = asyncio.create_task(self._run(), name="daily-feed-scheduler")
 
     async def _run(self) -> None:
@@ -100,7 +112,7 @@ class DailyFeedPlugin(Star):
                         lambda: self.studio.settings, datetime.now(CST)
                     )
             except Exception:
-                self.logger.exception("Daily scheduling failed")
+                logger.exception("Daily scheduling failed")
             await asyncio.sleep(self.interval)
 
     async def terminate(self) -> None:

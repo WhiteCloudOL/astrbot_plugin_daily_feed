@@ -123,7 +123,9 @@ async def game_news(
     async def load(game, site, url):
         async with slots:
             raw = await client.fetch(url)
-        return parse_game_news(raw, game, site, now, options.days)
+            return await asyncio.to_thread(
+                parse_game_news, raw, game, site, now, options.days
+            )
 
     requests = []
     for name in games:

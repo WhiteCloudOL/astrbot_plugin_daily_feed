@@ -188,3 +188,64 @@ def test_platform_routes_preserve_topics_and_never_turn_chats_into_public_posts(
     platform.agent_id = 1
     platform.client = SimpleNamespace(kf_message=True)
     assert not can_deliver(platform, "demo:FriendMessage:42")
+
+
+def test_overlapping_scheduler_polls_and_disk_failure_do_not_repeat_sends(tmp_path):
+    delivered = []
+    path = tmp_path / "state.json"
+    prefs = Settings(
+        defaults=Profile(enabled=True),
+        sessions=[Session(target=t, allowlisted=True) for t in (FIRST, SECOND)],
+    )
+    now = datetime(2026, 1, 2, 8, tzinfo=CST)
+
+    class Builder:
+        async def build(self, profile, *, scheduled):
+            await asyncio.sleep(0)
+            return b"jpg"
+
+    async def send(target, image):
+        delivered.append(target)
+        return True
+
+    async def run():
+        scheduler = DeliveryScheduler(path, Builder(), send)
+        path.mkdir()
+        await asyncio.gather(
+            *(scheduler.dispatch(lambda: prefs, now) for _ in range(2))
+        )
+        assert delivered == [FIRST]
+        path.rmdir()
+        await scheduler.dispatch(lambda: prefs, now)
+        await DeliveryScheduler(path, Builder(), send).dispatch(lambda: prefs, now)
+        assert delivered == [FIRST, SECOND]
+
+    asyncio.run(run())
+
+
+def test_isolated_group_queries_keep_instance_and_topic_boundaries():
+    settings = Settings(
+        sessions=[Session(target=FIRST, overrides={"modules": ["news"]})]
+    )
+    for adapter, address in [("aiocqhttp", "12_77"), ("lark", "ou_12%77")]:
+        assert settings.for_target(
+            f"alpha:GroupMessage:{address}", adapter=adapter, group_id="77"
+        ).modules == ["news"]
+        assert (
+            settings.for_target(
+                f"beta:GroupMessage:{address}", adapter=adapter, group_id="77"
+            )
+            is settings.defaults
+        )
+    assert (
+        settings.for_target(
+            "alpha:GroupMessage:77#2", adapter="telegram", group_id="77"
+        )
+        is settings.defaults
+    )
+    assert (
+        settings.for_target(
+            "alpha:FriendMessage:77", adapter="aiocqhttp", group_id="77"
+        )
+        is settings.defaults
+    )

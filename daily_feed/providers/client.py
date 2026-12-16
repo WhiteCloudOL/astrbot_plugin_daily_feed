@@ -16,7 +16,7 @@ class FeedClient:
         self.ttl = ttl
         self.client = httpx.AsyncClient(
             timeout=timeout,
-            follow_redirects=True,
+            limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
             headers={"User-Agent": "Mozilla/5.0 (compatible; AstrBot DailyFeed/2.0)"},
         )
         self.cache = ByteCache(96, 16 * 1024 * 1024)
@@ -40,21 +40,44 @@ class FeedClient:
         Returns:
             Size-limited response body.
         """
-        async with self.locks.setdefault(url, asyncio.Lock()):
+        async with (
+            asyncio.timeout(self.timeout),
+            self.locks.setdefault((url, cover), asyncio.Lock()),
+        ):
             cache = self.covers if cover else self.cache
             cached = cache.get(url)
             if cached:
                 return cached[0]
-            async with asyncio.timeout(self.timeout):
+            limit = 1_800_000 if cover else 3_000_000
+            origin = httpx.URL(url)
+            if origin.scheme != "https" or not origin.host or origin.userinfo:
+                raise ValueError("Invalid source URL")
+            current = origin
+            for _ in range(4):
                 async with self.client.stream(
-                    "GET", url, follow_redirects=not cover
+                    "GET", current, follow_redirects=False
                 ) as resp:
+                    if resp.next_request is not None and not cover:
+                        current = resp.next_request.url
+                        if (
+                            current.scheme != "https"
+                            or current.host != origin.host
+                            or current.port != origin.port
+                            or current.userinfo
+                        ):
+                            raise ValueError("Cross-origin or insecure source redirect")
+                        continue
                     resp.raise_for_status()
+                    if int(resp.headers.get("content-length", "0")) > limit:
+                        raise ValueError("Response too large")
                     body = bytearray()
                     async for block in resp.aiter_bytes():
-                        body.extend(block)
-                        if len(body) > (1_800_000 if cover else 3_000_000):
+                        if len(body) + len(block) > limit:
                             raise ValueError("Response too large")
-            raw = bytes(body)
-            cache.put(url, raw, ttl or self.ttl)
-            return raw
+                        body.extend(block)
+                    if not body:
+                        raise ValueError("Empty response")
+                    raw = bytes(body)
+                    cache.put(url, raw, ttl or self.ttl)
+                    return raw
+            raise ValueError("Too many source redirects")

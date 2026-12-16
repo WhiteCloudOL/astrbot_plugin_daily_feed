@@ -1,7 +1,6 @@
 """Local typefaces for consistent glyph measurement and drawing."""
 
 import hashlib
-import logging
 import lzma
 import os
 import shutil
@@ -12,6 +11,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 
+from astrbot.api import logger
 from fontTools.ttLib import TTFont
 from PIL import ImageDraw, ImageFont
 
@@ -22,7 +22,6 @@ _BUNDLED = (
 )
 _DIGEST = "d14f5a453a221525f0db4887412712cbc03a84d0dc44ce2d22d51d1c136ed9a1"
 _LOCK = Lock()
-_LOG = logging.getLogger("astrbot")
 
 
 @lru_cache(maxsize=2)
@@ -62,11 +61,11 @@ def _candidates(root: Path, custom: str):
         if path is not None:
             yield path
         else:
-            _LOG.warning("Selected report font unavailable, using fallback fonts")
+            logger.warning("Selected report font unavailable, using fallback fonts")
     try:
         yield _unpack(root / "cache")
     except (OSError, EOFError, lzma.LZMAError, ValueError):
-        _LOG.warning("Bundled font unavailable, trying system fonts")
+        logger.warning("Bundled font unavailable, trying system fonts")
     if sys.platform == "win32":
         folder = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
         yield from (
@@ -122,7 +121,7 @@ class FontBook:
                 ImageFont.truetype(path, 24, layout_engine=ImageFont.Layout.BASIC)
             except Exception:
                 # Damaged font tables can raise different errors depending on the format.
-                _LOG.warning("Skipping unreadable font %s", path.name)
+                logger.warning("Skipping an unreadable font")
                 continue
             self._faces[path] = codes
             if ord(char) in codes:

@@ -29,6 +29,25 @@ DELIVERY_PLATFORMS = {
 }
 
 
+def delivery_route(target: str, adapter: str | None) -> tuple[str, str, str]:
+    """Compare session addresses using the native adapter's group routing.
+
+    Args:
+        target: Validated UMO, potentially isolated per sender.
+        adapter: AstrBot platform type, independent of the bot instance ID.
+
+    Returns:
+        Instance ID, message type and destination without a sender prefix.
+    """
+    bot, kind, address = target.split(":", 2)
+    if kind == "GroupMessage":
+        if adapter in QQ_PLATFORMS or adapter == "slack":
+            address = address.rsplit("_", 1)[-1]
+        elif adapter == "lark":
+            address = address.rsplit("%", 1)[-1]
+    return bot, kind, address
+
+
 def validate_destination(target: str, adapter: str | None) -> None:
     """Check a full UMO against the selected adapter's addressing rules.
 
@@ -91,7 +110,7 @@ def can_deliver(platform: "Platform", target: str) -> bool:
         return True
     # The native adapter strips the optional per-member prefix and uses its
     # in-memory scene to distinguish a group from a guild channel.
-    group = address.rsplit("_", 1)[-1]
+    group = delivery_route(target, adapter)[2]
     scenes = getattr(platform, "_session_scene", {})
     return scenes.get(group) == "group" and bool(
         getattr(platform, "_allow_group_proactive_send", False)

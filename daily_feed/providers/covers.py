@@ -42,7 +42,7 @@ async def attach_covers(
             async with slots:
                 image = await client.fetch(url, ttl=1800, cover=True)
             section.items[index] = replace(item, cover=image)
-        except (httpx.HTTPError, ValueError, TimeoutError):
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, TimeoutError):
             return
 
     try:

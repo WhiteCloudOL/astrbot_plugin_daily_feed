@@ -2,14 +2,16 @@
 
 import asyncio
 import json
-import logging
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 from pathlib import Path
 
+from astrbot.api import logger
+
 from .profiles import Settings
 from .report import ReportBuilder
 from .storage import save_json
+from .workers import finish_on_cancel
 
 
 class DeliveryScheduler:
@@ -22,6 +24,8 @@ class DeliveryScheduler:
         send: Callable[[str, bytes], Awaitable[bool]],
     ):
         self.path = path
+        self._dispatch_lock = asyncio.Lock()
+        self._dirty = False
         self.reports = reports
         self.send = send
         self.sent: dict[str, str] | None
@@ -36,9 +40,8 @@ class DeliveryScheduler:
         except (OSError, ValueError):
             # Treat an unreadable ledger as unknown, never as an empty ledger.
             self.sent = None
-            logging.getLogger("astrbot").error(
-                "Cannot read %s. Scheduled delivery paused until repaired and reloaded.",
-                path,
+            logger.error(
+                "Cannot read delivery state. Scheduled delivery paused until repaired and reloaded."
             )
 
     async def dispatch(self, current: Callable[[], Settings], now: datetime) -> None:
@@ -48,7 +51,28 @@ class DeliveryScheduler:
             current: Returns the latest saved snapshot, including edits during rendering.
             now: Local issue time in UTC+8.
         """
-        if self.sent is None:
+        if self.sent is None or self._dispatch_lock.locked():
+            return
+        async with self._dispatch_lock:
+            await self._dispatch(current, now)
+
+    async def _flush(self) -> bool:
+        try:
+            await finish_on_cancel(
+                asyncio.to_thread(
+                    save_json, self.path, json.dumps(self.sent, ensure_ascii=False)
+                )
+            )
+        except OSError:
+            logger.error(
+                "Could not save delivery state. Further scheduled sends are paused until persistence recovers."
+            )
+            return False
+        self._dirty = False
+        return True
+
+    async def _dispatch(self, current: Callable[[], Settings], now: datetime) -> None:
+        if self._dirty and not await self._flush():
             return
         settings = current()
         day = now.date().isoformat()
@@ -69,9 +93,7 @@ class DeliveryScheduler:
             try:
                 image = await self.reports.build(deliveries[0][2], scheduled=True)
             except Exception:
-                logging.getLogger("astrbot").exception(
-                    "Scheduled report generation failed"
-                )
+                logger.exception("Scheduled report generation failed")
                 continue
             for target, keys, _ in deliveries:
                 if current() is not settings:
@@ -81,9 +103,11 @@ class DeliveryScheduler:
                         if not await self.send(target, image):
                             raise RuntimeError("Platform unavailable")
                     self.sent.update(dict.fromkeys(keys, day))
-                    save_json(self.path, json.dumps(self.sent, ensure_ascii=False))
+                    self._dirty = True
+                    if not await self._flush():
+                        return
                 except Exception as exc:
-                    logging.getLogger("astrbot").warning(
+                    logger.warning(
                         "Daily delivery failed on %s: %s",
                         target.split(":")[0],
                         type(exc).__name__,
